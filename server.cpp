@@ -31,7 +31,7 @@ void process(const std::function<void(MysqlClient&)>& f, MysqlClient& db) {
                 db.reconnect(); //我永在
                 continue; 
             } 
-            else if (err.find("Deadlock") != std::string::npos) {
+            else if (err.find("Retry") != std::string::npos) {
                 db.rollback(); //连不断
                 continue; 
             } else {
