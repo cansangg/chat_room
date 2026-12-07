@@ -45,7 +45,7 @@ public:
     std::vector<int> to_remove;
 
 public: 
-    EPoller() : epfd(epoll_create1(0)), listener(-1), notice_fd(eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC)) { 
+    EPoller() : epfd(epoll_create1(0)), listener(-1), notice_fd(eventfd(0, /*/**/EFD_NONBLOCK | /**/EFD_CLOEXEC)) { 
         SetMonitoring(notice_fd, EPOLLIN);
         ::notice_fd = notice_fd;
     }
@@ -59,11 +59,13 @@ public:
     }
 
     void setListener(Sock&& _listener) {
+        listener.setBlocking(false); 
         listener = std::move(_listener); 
         SetMonitoring(listener.fd, EPOLLIN);
     }
 
     void addSocket(Sock&& client) {
+        client.setBlocking(false);
         int fd = client.fd;
         connected_sockets.emplace(fd, std::move(client));
         last_active_time[fd] = std::chrono::system_clock::now();
@@ -173,10 +175,10 @@ public:
                             sta = x, req = y + z;
                         }
                         
-                        if (sta == 0) break; 
+                        if (sta == 0) continue; 
                         if (sta == -1) {
                             to_remove.push_back(fd);
-                            break; 
+                            continue; 
                         }
                         
                         ToggleMonitoring(fd, EPOLLIN);

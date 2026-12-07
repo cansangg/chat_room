@@ -17,11 +17,11 @@ using json = nlohmann::json;
 // ==============================================================================
 // 🌟 工业级事务重试引擎：精准拦截断网与死锁
 // ==============================================================================
-void process(const std::function<void(MysqlClient&)>& f, MysqlClient& db) {
+void process(const std::function<void()>& f, MysqlClient& db) {
     while (true) {
         try {
             db.begin();
-            f(db);
+            f();
             db.commit();
             return; 
         } catch (const std::exception& e) {
@@ -50,7 +50,7 @@ int main() {
     EPoller epoller;
     epoller.setListener(std::move(server));
 
-    // 1. 初始化 MySQL 全局环境
+    // 1. 初始化 MySQL 多线程全局环境
     if (mysql_library_init(0, nullptr, nullptr) != 0) {
         std::cerr << "致命错误：MySQL 全局库初始化失败！" << std::endl;
         return -1;
@@ -77,32 +77,28 @@ int main() {
                         not_found;
     }
 
-    for (int i = 1; i <= 16; i++) std::thread([&]() -> void {
+    for (int i = 1; i <= 4; i++) std::thread([&]() -> void {
         try {
             MysqlClient db;
             db.connect("127.0.0.1", "root", "Ltm66666@", "chat_db");
 
             RedisClient redis;
-            try { 
-                redis.connect("127.0.0.1", 6379); 
-            } catch (const std::exception& e) {
-                std::cerr << "警告: Redis连接失败，系统将降级无缓存运行! (" << e.what() << ")" << std::endl;
-            }
+            redis.connect("127.0.0.1", 6379);  //模型：mysql和redis后台一直在但可能被掐断
             
             // 自动初始化建表
             try {
-                process([&](MysqlClient& db_ref) {
+                process([&]() {
                     std::string create_users_table = R"(CREATE TABLE IF NOT EXISTS `users` (`user_id` INT AUTO_INCREMENT PRIMARY KEY, `user_name` VARCHAR(50) NOT NULL UNIQUE, `user_password` VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;)";
-                    db_ref.execute(create_users_table);
+                    db.execute(create_users_table);
 
                     std::string create_rooms_table = R"(CREATE TABLE IF NOT EXISTS `rooms` (`room_id` INT AUTO_INCREMENT PRIMARY KEY, `room_name` VARCHAR(100) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;)";
-                    db_ref.execute(create_rooms_table);
+                    db.execute(create_rooms_table);
 
                     std::string create_room_members_table = R"(CREATE TABLE IF NOT EXISTS `room_members` (`room_id` INT NOT NULL, `user_id` INT NOT NULL, PRIMARY KEY (`room_id`, `user_id`), KEY `idx_user_id` (`user_id`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;)";
-                    db_ref.execute(create_room_members_table);
+                    db.execute(create_room_members_table);
 
                     std::string create_message_table = R"(CREATE TABLE IF NOT EXISTS `messages` (`message_id` BIGINT AUTO_INCREMENT PRIMARY KEY, `message_roomid` INT NOT NULL, `message_userid` INT NOT NULL, `content` TEXT NOT NULL, `time_stamp` TIMESTAMP DEFAULT CURRENT_TIMESTAMP, INDEX `idx_room` (`message_roomid`, `time_stamp`)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;)";
-                    db_ref.execute(create_message_table);
+                    db.execute(create_message_table);
                 }, db);
             } catch (const std::exception& e) {
                 throw std::runtime_error(std::string("数据库建表失败: ") + e.what());
@@ -151,11 +147,11 @@ int main() {
                             std::string name = j_req["data"]["name"];
                             std::string pwd = j_req["data"]["password"];
                             
-                            process([&](MysqlClient& db_ref) {
-                                auto rows = db_ref.query("SELECT user_id, user_password FROM users WHERE user_name = ?", {name});
+                            process([&]() {
+                                auto rows = db.query("SELECT user_id, user_password FROM users WHERE user_name = ?", {name});
                                 if (rows.empty()) {
-                                    db_ref.execute("INSERT INTO users (user_name, user_password) VALUES (?, ?)", {name, pwd});
-                                    auto new_user = db_ref.query("SELECT LAST_INSERT_ID() AS user_id");
+                                    db.execute("INSERT INTO users (user_name, user_password) VALUES (?, ?)", {name, pwd});
+                                    auto new_user = db.query("SELECT LAST_INSERT_ID() AS user_id");
                                     res.user = std::stoi(new_user[0].at("user_id"));
                                     res.type = 1; 
                                     j_res["message"] = "注册并登录成功";
@@ -174,11 +170,11 @@ int main() {
                         else if (action == "get_rooms") {
                             if (task.user == -1) throw std::runtime_error("未登录");
                             
-                            process([&](MysqlClient& db_ref) {
+                            process([&]() {
                                 std::string sql = "SELECT r.room_id AS id, r.room_name AS name FROM rooms r "
                                                   "JOIN room_members rm ON r.room_id = rm.room_id "
                                                   "WHERE rm.user_id = ?";
-                                auto rows = db_ref.query(sql, {std::to_string(task.user)});
+                                auto rows = db.query(sql, {std::to_string(task.user)});
                                 j_res["data"]["rooms"] = rows;
                             }, db);
                         } 
@@ -197,9 +193,9 @@ int main() {
                             if (!cached_data.empty()) {
                                 j_res["data"]["messages"] = json::parse(cached_data);
                             } else {
-                                process([&](MysqlClient& db_ref) {
+                                process([&]() {
                                     std::string sql = "SELECT u.user_name AS sender_name, m.content FROM messages m JOIN users u ON m.message_userid = u.user_id WHERE m.message_roomid = ? ORDER BY m.message_id DESC LIMIT 50";
-                                    auto rows = db_ref.query(sql, {room_id_str});
+                                    auto rows = db.query(sql, {room_id_str});
                                     j_res["data"]["messages"] = rows;
                                 }, db);
 
@@ -217,16 +213,16 @@ int main() {
                             std::vector<int> target_users;
                             std::string sender_name;
 
-                            process([&](MysqlClient& db_ref) {
+                            process([&]() {
                                 target_users.clear(); 
-                                db_ref.execute("INSERT INTO messages (message_roomid, message_userid, content) VALUES (?, ?, ?)", 
-                                                {std::to_string(room_id), std::to_string(task.user), content});
+                                db.execute("INSERT INTO messages (message_roomid, message_userid, content) VALUES (?, ?, ?)", 
+                                           {std::to_string(room_id), std::to_string(task.user), content});
                                 j_res["message"] = "发送成功";
 
-                                auto sender_rows = db_ref.query("SELECT user_name FROM users WHERE user_id = ?", {std::to_string(task.user)});
+                                auto sender_rows = db.query("SELECT user_name FROM users WHERE user_id = ?", {std::to_string(task.user)});
                                 sender_name = sender_rows[0].at("user_name");
 
-                                auto members = db_ref.query("SELECT user_id FROM room_members WHERE room_id = ?", {std::to_string(room_id)});
+                                auto members = db.query("SELECT user_id FROM room_members WHERE room_id = ?", {std::to_string(room_id)});
                                 for (const auto& m : members) {
                                     int uid = std::stoi(m.at("user_id"));
                                     if (uid != task.user) target_users.push_back(uid);
@@ -262,19 +258,19 @@ int main() {
                             std::vector<int> target_users;
                             int room_id_int = 0;
 
-                            process([&](MysqlClient& db_ref) {
+                            process([&]() {
                                 target_users.clear(); 
-                                db_ref.execute("INSERT INTO rooms (room_name) VALUES (?)", {room_name});
-                                auto rows = db_ref.query("SELECT LAST_INSERT_ID() AS id");
+                                db.execute("INSERT INTO rooms (room_name) VALUES (?)", {room_name});
+                                auto rows = db.query("SELECT LAST_INSERT_ID() AS id");
                                 std::string room_id_str = rows[0].at("id");
                                 room_id_int = std::stoi(room_id_str);
                                 
                                 for (const auto& m_name : members) {
-                                    auto u_rows = db_ref.query("SELECT user_id FROM users WHERE user_name = ?", {m_name});
+                                    auto u_rows = db.query("SELECT user_id FROM users WHERE user_name = ?", {m_name});
                                     if (!u_rows.empty()) {
                                         int uid = std::stoi(u_rows[0].at("user_id"));
-                                        db_ref.execute("INSERT INTO room_members (room_id, user_id) VALUES (?, ?)", 
-                                                        {room_id_str, std::to_string(uid)});
+                                        db.execute("INSERT INTO room_members (room_id, user_id) VALUES (?, ?)", 
+                                                   {room_id_str, std::to_string(uid)});
                                         if (uid != task.user) target_users.push_back(uid);
                                     } else {
                                         throw std::runtime_error("建群失败：找不到用户 [" + m_name + "]");

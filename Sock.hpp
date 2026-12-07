@@ -16,10 +16,13 @@
 
 /*
     bindAndListen()
-    connectTo() -> acceptClient()
+    connectTo() 三次握手建立连接 -> 服务端 acceptClient() 拿到连接
     
-    readHttpRequest() / readExactly() / readUntil()
+    readExactly() / readUntil() / readHttpRequest()
     appendAndSend()
+
+    默认堵塞
+    非堵塞只多了：读不完整返回 0，写不进去返回 rem, accept时没有新连接返回无效对象，connect立即返回失败后续才返回实际结果，对bindAndListen完全没影响
     
     recv_from_slot()
     send_to_slot()
@@ -54,7 +57,7 @@ public:
 
     TcpSocket& operator=(TcpSocket&& other) noexcept {
         if (this == &other) return *this;
-        ::close(fd);
+        if (fd != -1) ::close(fd);
         fd = other.fd;
         other.fd = -1;
         in_buffer = std::move(other.in_buffer);
@@ -79,10 +82,11 @@ public:
         addr.sin_family = AF_INET, addr.sin_port = htons(port), addr.sin_addr = *(in_addr*)he->h_addr_list[0];
         int ret = ::connect(fd, (sockaddr*)&addr, sizeof(addr));
         if (ret == 0) return;
+        int err = errno;
         int flags = fcntl(fd, F_GETFL, 0);
         bool is_nonblock = (flags != -1 && (flags & O_NONBLOCK));
-        if (is_nonblock) return;
-        throw std::runtime_error("connect: " + std::string(strerror(errno)));
+        if (is_nonblock && err == EINPROGRESS) return;
+        throw std::runtime_error("connect: " + std::string(strerror(err)));
     }
 
     TcpSocket acceptClient() {
@@ -187,6 +191,7 @@ public:
         }  else return 666;
     }
 
+    #define sendAfterAppend appendAndSend
     ssize_t appendAndSend(const std::string& msg = "") { 
         out_buffer += msg;
         return send_to_slot();
