@@ -4,6 +4,7 @@
 #include <semaphore>
 #include <stdexcept>
 #include <new>
+#include <thread>
 
 // 硬件缓存行大小，用于防止伪共享 (False Sharing)
 constexpr size_t CACHE_LINE_SIZE = 64;
@@ -21,24 +22,24 @@ private:
     alignas(CACHE_LINE_SIZE) std::atomic<size_t> enqueue_pos;
     alignas(CACHE_LINE_SIZE) std::atomic<size_t> dequeue_pos;
 
-    // 🌟 修复：直接使用整型常量 2147483647 作为 LeastMaxValue，完美避开函数调用在模板参数中的解析限制
     std::counting_semaphore<2147483647> free_slots;
     std::counting_semaphore<2147483647> data_items;
 
-    bool lf_push(T data) {
+    // 改为按引用传入 T&，确保失败重试时 elem 不会被提前 move 掏空
+    bool lf_push(T& data) {
         Cell* cell;
         size_t pos = enqueue_pos.load(std::memory_order_relaxed);
         for (;;) {
             cell = &buffer[pos & buffer_mask];
             size_t seq = cell->sequence.load(std::memory_order_acquire);
             intptr_t dif = (intptr_t)seq - (intptr_t)pos;
-            
+
             if (dif == 0) {
                 if (enqueue_pos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) {
                     break;
                 }
             } else if (dif < 0) {
-                return false; 
+                return false;
             } else {
                 pos = enqueue_pos.load(std::memory_order_relaxed);
             }
@@ -55,13 +56,13 @@ private:
             cell = &buffer[pos & buffer_mask];
             size_t seq = cell->sequence.load(std::memory_order_acquire);
             intptr_t dif = (intptr_t)seq - (intptr_t)(pos + 1);
-            
+
             if (dif == 0) {
                 if (dequeue_pos.compare_exchange_weak(pos, pos + 1, std::memory_order_relaxed)) {
                     break;
                 }
             } else if (dif < 0) {
-                return false; 
+                return false;
             } else {
                 pos = dequeue_pos.load(std::memory_order_relaxed);
             }
@@ -72,11 +73,11 @@ private:
     }
 
 public:
-    explicit Queue(size_t capacity = 65536) 
-        : buffer(capacity), 
+    explicit Queue(size_t capacity = 65536)
+        : buffer(capacity),
           buffer_mask(capacity - 1),
           free_slots(capacity),
-          data_items(0) 
+          data_items(0)
     {
         if ((capacity == 0) || ((capacity & (capacity - 1)) != 0)) {
             throw std::invalid_argument("Queue capacity 必须是 2 的整数次幂");
@@ -91,7 +92,9 @@ public:
     // 塞入数据（满了会自动挂起）
     void push(T elem) {
         free_slots.acquire();
-        lf_push(std::move(elem));
+        while (!lf_push(elem)) {
+            std::this_thread::yield();
+        }
         data_items.release();
     }
 
@@ -99,7 +102,9 @@ public:
     T get_pop() {
         data_items.acquire();
         T data;
-        lf_pop(data);
+        while (!lf_pop(data)) {
+            std::this_thread::yield();
+        }
         free_slots.release();
         return data;
     }
@@ -107,7 +112,9 @@ public:
     // 非阻塞取出数据（专供 Epoll 主线程使用）
     bool try_pop(T& data) {
         if (data_items.try_acquire()) {
-            lf_pop(data);
+            while (!lf_pop(data)) {
+                std::this_thread::yield();
+            }
             free_slots.release();
             return true;
         }

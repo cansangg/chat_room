@@ -59,8 +59,8 @@ public:
     }
 
     void setListener(Sock&& _listener) {
-        listener.setBlocking(false); 
         listener = std::move(_listener); 
+        listener.setBlocking(false); 
         SetMonitoring(listener.fd, EPOLLIN);
     }
 
