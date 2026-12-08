@@ -332,7 +332,7 @@ int main() {
         }
     }).detach();
 
-    std::cout << "Server is running..." << '\n';
+    std::cout << "Server is running..." << std::endl;
     epoller.poll(-1);
     mysql_library_end(); 
     return 0;
