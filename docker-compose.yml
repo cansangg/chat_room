@@ -1,0 +1,36 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: chat_mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: "Ltm66666@"      # 自动设置 MySQL root 密码
+      MYSQL_DATABASE: "chat_db"             # 启动时自动创建 chat_db 库
+    volumes:
+      - mysql_data:/var/lib/mysql           # 持久化数据库文件，删容器不丢数据
+    healthcheck:                            # 每 5 秒探测一次 MySQL 是否初始化完毕
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-pLtm66666@"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7
+    container_name: chat_redis
+
+  chat_server:
+    build: .                                # 用当前目录的 Dockerfile 构建镜像
+    container_name: chat_server
+    ports:
+      - "8080:8080"                         # 把容器的 8080 映射到宿主机 8080
+    environment:
+      DB_HOST: "mysql"                      # Docker 内置 DNS 自动把 mysql 解析为容器 IP
+      DB_PASS: "Ltm66666@"
+      REDIS_HOST: "redis"                   # 自动解析为 redis 容器 IP
+    depends_on:
+      mysql:
+        condition: service_healthy          # 等 MySQL 彻底就绪后再启动 chat_server
+      redis:
+        condition: service_started
+
+volumes:
+  mysql_data:
