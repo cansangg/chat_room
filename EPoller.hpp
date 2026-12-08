@@ -134,7 +134,7 @@ public:
                             continue;
                         }
 
-                        if (gen != fd_gen[_fd]) continue;
+                        if (gen != fd_gen[_fd]) continue; // 单fd串行不用管gen，但慢任务导致fd无缘无故被踢无法避免
 
                         ToggleMonitoring(_fd, EPOLLIN); 
                         
