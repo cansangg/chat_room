@@ -28,14 +28,14 @@ void process(const std::function<void()>& f, MysqlClient& db) {
             std::string err = e.what();
             
             if (err.find("connection_broken") != std::string::npos) {
-                db.reconnect(); //我永在
+                db.reconnect();
                 continue; 
             } 
             else if (err.find("Retry") != std::string::npos) {
-                db.rollback(); //连不断
+                db.rollback();
                 continue; 
             } else {
-                db.rollback(); //主动回滚
+                db.rollback(); //应用层逻辑出错主动回滚
                 throw std::runtime_error(err); 
             }
         }
@@ -79,11 +79,15 @@ int main() {
 
     for (int i = 1; i <= 4; i++) std::thread([&]() -> void {
         try {
+            const char* db_host = std::getenv("DB_HOST") ? std::getenv("DB_HOST") : "127.0.0.1";
+            const char* db_pass = std::getenv("DB_PASS") ? std::getenv("DB_PASS") : "Ltm66666@";
+            const char* redis_host = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
+
             MysqlClient db;
-            db.connect("127.0.0.1", "root", "Ltm66666@", "chat_db");
+            db.connect(db_host, "root", db_pass, "chat_db");
 
             RedisClient redis;
-            redis.connect("127.0.0.1", 6379);  //模型：mysql和redis后台一直在但可能被掐断
+            redis.connect(redis_host, 6379);  //模型：mysql和redis后台稳定在但可能被掐断
             
             // 自动初始化建表
             try {
