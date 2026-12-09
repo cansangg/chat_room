@@ -9,3 +9,4 @@ fi
 docker compose up -d --build
 echo "启动完成！访问地址: http://127.0.0.1:8080"
 docker compose ps
+docker compose logs -f --tail=1 chat_server
