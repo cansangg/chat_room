@@ -1,8 +1,52 @@
+#pragma once
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <random>      // std::mt19937, std::random_device, std::uniform_int_distribution
+#include <thread>      // std::thread::id, std::this_thread::get_id
+#include <functional>  // std::hash
+#include <atomic>      // std::atomic
 #include <unistd.h>
 #include <sys/epoll.h>
+#include "Json.hpp"    // nlohmann::json
+
+using json = nlohmann::json;
+
+// ==============================================================================
+// 工具函数：线程安全随机数 (ttl)
+// ==============================================================================
+static int randomInt(int min_val, int max_val) {
+    thread_local std::mt19937 rng([]() {
+        std::random_device rd;
+        return rd() ^ static_cast<unsigned int>(
+            std::hash<std::thread::id>{}(std::this_thread::get_id()));
+    }());
+    if (max_val <= min_val) return min_val;
+    std::uniform_int_distribution<int> dist(min_val, max_val);
+    return dist(rng);
+}
+
+// 生成不重复的锁凭证
+static std::string makeLockToken() {
+    static std::atomic<uint64_t> seq{0};
+    return std::to_string(++seq) + "_" + std::to_string(randomInt(1000, 9999));
+}
+
+static int jsonToInt(const json& v, int fallback = -1) {
+    try {
+        if (v.is_number_integer()) return v.get<int>();
+        if (v.is_string()) return std::stoi(v.get<std::string>());
+    } catch (...) {}
+    return fallback;
+}
+
+static long long jsonToInt64(const json& v, long long fallback = -1) {
+    try {
+        if (v.is_number_integer()) return v.get<long long>();
+        if (v.is_string()) return std::stoll(v.get<std::string>());
+    } catch (...) {}
+    return fallback;
+}
 
 void Notice(int notice_fd) {
     uint64_t val = 1;

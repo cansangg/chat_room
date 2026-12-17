@@ -46,7 +46,7 @@ private:
             if (reply) freeReplyObject(reply);
 
             if (!try_reconnect()) {
-                throw std::runtime_error("Redis 断连，尝试重连 3 次均失败");
+                throw std::runtime_error("Redis 断连且自动重连失败");
             }
 
             // 重连成功，把刚才失败的指令再重发一次
@@ -225,5 +225,65 @@ public:
         }
         freeReplyObject(reply);
         return res;
+    }
+
+    // ==========================================
+    // 通用扩展：分布式锁
+    // ==========================================
+    bool tryLock(const std::string& lock_key, const std::string& token, int ttl_ms = 10000) {
+        redisReply* reply = execute("SET %s %s NX PX %d", lock_key.c_str(), token.c_str(), ttl_ms);
+        bool locked = (reply->type == REDIS_REPLY_STATUS && reply->str && std::string(reply->str) == "OK");
+        freeReplyObject(reply);
+        return locked;
+    }
+
+    void unlock(const std::string& lock_key, const std::string& token) {
+        static const std::string kUnlockLua =
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
+        evalInt(kUnlockLua, {lock_key}, {token});
+    }
+
+    // 自定义Lua脚本
+    long long evalInt(const std::string& script,
+                      const std::vector<std::string>& keys,
+                      const std::vector<std::string>& args) {
+        if (context == nullptr || context->err) {
+            if (!try_reconnect()) throw std::runtime_error("Redis 断连且自动重连失败");
+        }
+
+        std::vector<std::string> cmd;
+        cmd.reserve(3 + keys.size() + args.size());
+        cmd.push_back("EVAL");
+        cmd.push_back(script);
+        cmd.push_back(std::to_string(keys.size()));
+        for (const auto& k : keys) cmd.push_back(k);
+        for (const auto& a : args) cmd.push_back(a);
+
+        std::vector<const char*> argv(cmd.size());
+        std::vector<size_t> argvlen(cmd.size());
+        for (size_t i = 0; i < cmd.size(); ++i) {
+            argv[i] = cmd[i].data();
+            argvlen[i] = cmd[i].size();
+        }
+
+        auto* reply = (redisReply*)redisCommandArgv(context, (int)cmd.size(), argv.data(), argvlen.data());
+        if (reply == nullptr || context->err) {
+            if (reply) freeReplyObject(reply);
+            if (!try_reconnect()) throw std::runtime_error("Redis 断连重连失败");
+            reply = (redisReply*)redisCommandArgv(context, (int)cmd.size(), argv.data(), argvlen.data());
+            if (reply == nullptr || context->err) {
+                if (reply) freeReplyObject(reply);
+                throw std::runtime_error("Redis EVAL 执行失败");
+            }
+        }
+        if (reply->type == REDIS_REPLY_ERROR) {
+            std::string err_msg = reply->str;
+            freeReplyObject(reply);
+            throw std::runtime_error("Redis Lua 错误: " + err_msg);
+        }
+
+        long long ret = (reply->type == REDIS_REPLY_INTEGER) ? reply->integer : -1;
+        freeReplyObject(reply);
+        return ret;
     }
 };

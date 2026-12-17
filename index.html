@@ -20,6 +20,7 @@
             --accent-2: #c4512e;
             --accent-soft: #fbe7dc;
             --ok: #4d9a6a;
+            --warn: #c98a2e;
             --danger: #c0564b;
             --shadow-xl: 0 40px 90px -40px rgba(72, 42, 20, .38), 0 12px 30px -16px rgba(72, 42, 20, .18);
             --font: "Inter", "SF Pro Display", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
@@ -39,7 +40,7 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 28px;
+            padding: 20px;
             overflow-x: hidden;
             -webkit-font-smoothing: antialiased;
         }
@@ -49,31 +50,37 @@
         .orb-2 { width: 360px; height: 360px; right: -100px; top: -120px; background: radial-gradient(circle, #f4c6a6, transparent 70%); animation: drift 20s ease-in-out infinite alternate-reverse; }
         @keyframes drift { from { transform: translate3d(0, 0, 0) scale(1); } to { transform: translate3d(30px, 24px, 0) scale(1.08); } }
 
+        /* ==================== Toast 提示 ==================== */
+        #toast-stack {
+            position: fixed; top: 20px; right: 24px; z-index: 9999;
+            display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+        }
+        .toast {
+            pointer-events: auto; max-width: 340px; padding: 11px 15px; border-radius: 13px;
+            font-size: 12.8px; line-height: 1.5; color: var(--ink);
+            background: rgba(255, 253, 249, .96); border: 1px solid var(--line-strong);
+            box-shadow: 0 14px 30px -14px rgba(72, 42, 20, .35);
+            backdrop-filter: blur(10px); animation: toastIn .25s ease;
+        }
+        .toast.ok { border-left: 4px solid var(--ok); }
+        .toast.warn { border-left: 4px solid var(--warn); }
+        .toast.error { border-left: 4px solid var(--danger); }
+        .toast.info { border-left: 4px solid var(--accent); }
+        @keyframes toastIn { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: none; } }
+
         /* ==================== 登录 ==================== */
         #login-container {
-            position: relative;
-            z-index: 1;
-            display: flex;
-            width: min(940px, 100%);
-            min-height: 580px;
-            background: var(--card);
-            border: 1px solid rgba(255, 255, 255, .85);
-            border-radius: 30px;
-            overflow: hidden;
-            box-shadow: var(--shadow-xl);
+            position: relative; z-index: 1; display: flex;
+            width: min(940px, 100%); min-height: 580px;
+            background: var(--card); border: 1px solid rgba(255, 255, 255, .85);
+            border-radius: 30px; overflow: hidden; box-shadow: var(--shadow-xl);
             animation: riseIn .7s cubic-bezier(.2, .8, .2, 1);
         }
         @keyframes riseIn { from { opacity: 0; transform: translateY(16px) scale(.985); } to { opacity: 1; transform: none; } }
 
         .login-brand {
-            flex: 1.08;
-            position: relative;
-            overflow: hidden;
-            padding: 46px 44px;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            gap: 36px;
+            flex: 1.08; position: relative; overflow: hidden; padding: 46px 44px;
+            display: flex; flex-direction: column; justify-content: space-between; gap: 36px;
             color: #fff6ee;
             background:
                 radial-gradient(560px 420px at 18% 6%, rgba(247, 176, 116, .55), transparent 62%),
@@ -98,9 +105,9 @@
         .brand-copy { position: relative; z-index: 1; }
         .eyebrow-light { margin-bottom: 16px; font-size: 10.5px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: rgba(255, 238, 224, .55); }
         .brand-copy h1 { font-size: 34px; line-height: 1.32; font-weight: 650; letter-spacing: -.5px; color: #fff6ee; text-wrap: balance; }
-        .brand-sub { margin-top: 16px; max-width: 330px; font-size: 14px; line-height: 1.75; color: rgba(255, 238, 224, .72); }
-        .brand-points { list-style: none; margin-top: 30px; display: flex; flex-direction: column; gap: 15px; }
-        .brand-points li { display: flex; align-items: center; gap: 12px; font-size: 13.5px; color: rgba(255, 244, 233, .86); }
+        .brand-sub { margin-top: 16px; max-width: 340px; font-size: 14px; line-height: 1.75; color: rgba(255, 238, 224, .72); }
+        .brand-points { list-style: none; margin-top: 28px; display: flex; flex-direction: column; gap: 14px; }
+        .brand-points li { display: flex; align-items: center; gap: 12px; font-size: 13.5px; color: rgba(255, 244, 233, .88); }
         .pt-ico { width: 28px; height: 28px; border-radius: 9px; flex: none; display: grid; place-items: center; color: #ffd9b5; background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .12); }
         .pt-ico svg { width: 15px; height: 15px; }
         .brand-foot { position: relative; z-index: 1; font-size: 11.5px; letter-spacing: 2px; color: rgba(255, 238, 224, .42); }
@@ -111,14 +118,12 @@
         .form-sub { margin-top: 9px; margin-bottom: 28px; font-size: 13.5px; line-height: 1.6; color: var(--muted); }
 
         .field { margin-bottom: 16px; }
-        .field label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 600; letter-spacing: .2px; color: var(--ink-soft); }
+        .field label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 600; color: var(--ink-soft); }
         .input-wrap { position: relative; display: flex; align-items: center; }
         .input-ico { position: absolute; left: 15px; width: 17px; height: 17px; color: #b3a597; pointer-events: none; }
         .input-wrap input {
-            width: 100%; padding: 13px 15px 13px 43px;
-            font-family: inherit; font-size: 14px; color: var(--ink);
-            background: #fbf6ef; border: 1px solid var(--line-strong); border-radius: 13px; outline: none;
-            transition: border-color .2s, box-shadow .2s, background .2s;
+            width: 100%; padding: 13px 15px 13px 43px; font-family: inherit; font-size: 14px; color: var(--ink);
+            background: #fbf6ef; border: 1px solid var(--line-strong); border-radius: 13px; outline: none; transition: .2s;
         }
         .input-wrap input::placeholder { color: #b7aa9d; }
         .input-wrap input:focus { border-color: rgba(221, 107, 69, .65); background: #fff; box-shadow: 0 0 0 4px rgba(221, 107, 69, .12); }
@@ -127,181 +132,195 @@
             width: 100%; margin-top: 8px; padding: 14px 18px;
             display: flex; align-items: center; justify-content: center; gap: 9px;
             border: none; border-radius: 13px; cursor: pointer;
-            font-family: inherit; font-size: 14.5px; font-weight: 650; letter-spacing: .3px; color: #fff;
+            font-family: inherit; font-size: 14.5px; font-weight: 650; color: #fff;
             background: linear-gradient(135deg, #e8835c 0%, #d15d37 100%);
-            box-shadow: 0 14px 26px -12px rgba(207, 90, 53, .85), inset 0 1px 0 rgba(255, 255, 255, .25);
-            transition: transform .18s ease, box-shadow .18s ease, filter .18s;
+            box-shadow: 0 14px 26px -12px rgba(207, 90, 53, .85); transition: .18s;
         }
-        .btn-primary:hover { transform: translateY(-1px); filter: saturate(1.05); box-shadow: 0 18px 32px -12px rgba(207, 90, 53, .95); }
-        .btn-primary:active { transform: translateY(0); }
+        .btn-primary:hover { transform: translateY(-1px); filter: saturate(1.05); }
         .btn-primary svg { width: 16px; height: 16px; }
 
         .status-pill {
-            margin-top: 22px; align-self: flex-start;
-            display: inline-flex; align-items: center; gap: 8px;
-            padding: 7px 12px; border-radius: 999px;
-            background: #f7f0e7; border: 1px solid var(--line);
-            font-size: 12px; color: var(--muted); transition: .2s;
+            margin-top: 22px; align-self: flex-start; display: inline-flex; align-items: center; gap: 8px;
+            padding: 7px 12px; border-radius: 999px; background: #f7f0e7; border: 1px solid var(--line);
+            font-size: 12px; color: var(--muted);
         }
-        .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #bdb1a4; box-shadow: 0 0 0 3px rgba(189, 177, 164, .18); }
+        .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #bdb1a4; }
         .status-pill.is-online { color: #3f7d59; background: rgba(77, 154, 106, .10); border-color: rgba(77, 154, 106, .22); }
-        .status-pill.is-online .status-dot { background: var(--ok); box-shadow: 0 0 0 3px rgba(77, 154, 106, .18); }
+        .status-pill.is-online .status-dot { background: var(--ok); }
         .status-pill.is-error { color: #a8493f; background: rgba(192, 86, 75, .10); border-color: rgba(192, 86, 75, .2); }
-        .status-pill.is-error .status-dot { background: var(--danger); box-shadow: 0 0 0 3px rgba(192, 86, 75, .16); }
+        .status-pill.is-error .status-dot { background: var(--danger); }
         .status-pill.is-pending { color: #a6732c; background: rgba(201, 138, 46, .10); border-color: rgba(201, 138, 46, .2); }
-        .status-pill.is-pending .status-dot { background: #c98a2e; animation: pulse 1.2s ease-in-out infinite; }
-        @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .4; transform: scale(.8); } }
-        .form-note { margin-top: 18px; font-size: 11.5px; letter-spacing: .2px; color: #b3a597; }
+        .status-pill.is-pending .status-dot { background: #c98a2e; }
+        .form-note { margin-top: 18px; font-size: 11.5px; color: #b3a597; }
 
-        /* ==================== 应用 ==================== */
+        /* ==================== 主应用（频道 + 聊天 + 频道红包） ==================== */
         #app-container {
-            position: relative; z-index: 1;
-            display: none;
-            width: min(1160px, 100%);
-            height: min(790px, calc(100vh - 56px));
-            background: var(--card);
-            border: 1px solid rgba(255, 255, 255, .8);
-            border-radius: 28px;
-            overflow: hidden;
-            box-shadow: var(--shadow-xl);
+            position: relative; z-index: 1; display: none;
+            width: min(1360px, 100%); height: min(820px, calc(100vh - 40px));
+            background: var(--card); border: 1px solid rgba(255, 255, 255, .8);
+            border-radius: 26px; overflow: hidden; box-shadow: var(--shadow-xl);
             animation: riseIn .6s cubic-bezier(.2, .8, .2, 1);
         }
 
+        /* 左栏：频道 */
         #sidebar {
-            width: 302px; flex: none;
-            display: flex; flex-direction: column;
+            width: 276px; flex: none; display: flex; flex-direction: column;
             background: linear-gradient(180deg, #fbf6ef 0%, #f7f0e5 100%);
             border-right: 1px solid var(--line);
         }
-
-        .side-brand { display: flex; align-items: center; gap: 11px; padding: 22px 20px 16px; }
-        .brand-mark.small { width: 36px; height: 36px; border-radius: 11px; }
-        .brand-mark.small svg { width: 19px; height: 19px; }
-        .side-brand-name { font-size: 15px; font-weight: 700; letter-spacing: .3px; color: var(--ink); }
-        .side-brand-sub { margin-top: 3px; font-size: 8.5px; font-weight: 600; letter-spacing: 2.2px; color: #b0a294; }
+        .side-brand { display: flex; align-items: center; gap: 11px; padding: 20px 18px 14px; }
+        .brand-mark.small { width: 34px; height: 34px; border-radius: 10px; }
+        .brand-mark.small svg { width: 18px; height: 18px; }
+        .side-brand-name { font-size: 15px; font-weight: 700; color: var(--ink); }
+        .side-brand-sub { margin-top: 2px; font-size: 8.5px; font-weight: 600; letter-spacing: 2px; color: #b0a294; }
 
         .me-card {
-            margin: 2px 16px 14px; padding: 10px 11px;
-            display: flex; align-items: center; gap: 10px;
-            background: #fffdfa; border: 1px solid var(--line); border-radius: 16px;
-            box-shadow: 0 6px 16px -14px rgba(72, 42, 20, .4);
+            margin: 2px 14px 12px; padding: 9px 10px; display: flex; align-items: center; gap: 10px;
+            background: #fffdfa; border: 1px solid var(--line); border-radius: 15px;
         }
-        .avatar { width: 36px; height: 36px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 14px; font-weight: 700; user-select: none; }
-        .me-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-        .me-name { font-size: 13.5px; font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .avatar { width: 34px; height: 34px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 13px; font-weight: 700; user-select: none; }
+        .me-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+        .me-name { font-size: 13px; font-weight: 650; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .me-status { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
-        .me-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px rgba(77, 154, 106, .14); }
+        .me-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 
         .icon-btn { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 10px; border: 1px solid transparent; background: transparent; color: #9b8d80; cursor: pointer; transition: .18s; }
         .icon-btn:hover { background: rgba(221, 107, 69, .10); color: var(--accent-2); }
         .icon-btn svg { width: 16px; height: 16px; }
-        .icon-btn.tiny { width: 28px; height: 28px; border-radius: 9px; border-color: var(--line); background: #fffdfa; }
+        .icon-btn.tiny { width: 26px; height: 26px; border-radius: 8px; border-color: var(--line); background: #fffdfa; }
         .icon-btn.ghost:hover { background: rgba(192, 86, 75, .1); color: var(--danger); }
 
-        .side-section { display: flex; align-items: center; justify-content: space-between; padding: 4px 20px 6px; }
-        .section-label { font-size: 10.5px; font-weight: 700; letter-spacing: 1.8px; text-transform: uppercase; color: #a99b8d; }
+        .side-section { display: flex; align-items: center; justify-content: space-between; padding: 4px 18px 6px; }
+        .section-label { font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: #a99b8d; }
 
-        #room-list { flex: 1; overflow-y: auto; list-style: none; padding: 4px 12px 10px; display: flex; flex-direction: column; gap: 3px; }
-        .room-item { position: relative; display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; cursor: pointer; color: var(--ink-soft); transition: background .16s, color .16s, box-shadow .16s; }
+        #room-list { flex: 1; overflow-y: auto; list-style: none; padding: 4px 10px 10px; display: flex; flex-direction: column; gap: 3px; }
+        .room-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; cursor: pointer; color: var(--ink-soft); transition: .16s; }
         .room-item:hover { background: rgba(221, 107, 69, .08); }
-        .room-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; border-radius: 9px; font-size: 13px; font-weight: 700; color: #b06a45; background: linear-gradient(135deg, #fdf0e6, #f7e2d2); transition: .16s; }
-        .room-name { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-icon { width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: 9px; font-size: 12.5px; font-weight: 700; color: #b06a45; background: linear-gradient(135deg, #fdf0e6, #f7e2d2); }
+        .room-name { flex: 1; min-width: 0; font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .room-badges { flex: none; display: flex; align-items: center; gap: 6px; }
-        .new-pill { padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; letter-spacing: .5px; color: #fff; background: linear-gradient(135deg, #e8835c, #d15d37); box-shadow: 0 4px 10px -4px rgba(209, 93, 55, .8); }
-        .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px rgba(221, 107, 69, .14); }
+        .new-pill { padding: 2px 7px; border-radius: 999px; font-size: 9.5px; font-weight: 700; color: #fff; background: linear-gradient(135deg, #e8835c, #d15d37); }
+        .unread-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
         .room-item.active { color: #fff; background: linear-gradient(135deg, #e8835c 0%, #cf5a35 100%); box-shadow: 0 12px 24px -14px rgba(207, 90, 53, .9); }
         .room-item.active .room-icon { color: #fff9f4; background: rgba(255, 255, 255, .18); }
         .room-item.active .room-name { font-weight: 650; color: #fff; }
-        .room-item.active .new-pill { background: rgba(255, 255, 255, .22); box-shadow: none; }
         .room-item.active .unread-dot { display: none; }
-        .room-empty { padding: 22px 10px; list-style: none; text-align: center; font-size: 12.5px; line-height: 1.6; color: #b3a597; }
+        .room-empty { padding: 20px 10px; list-style: none; text-align: center; font-size: 12px; line-height: 1.6; color: #b3a597; }
 
-        .create-room-box { margin: 10px 14px 14px; padding: 14px; border-radius: 16px; background: #fffdfa; border: 1px solid var(--line); box-shadow: 0 8px 20px -18px rgba(72, 42, 20, .5); }
-        .create-room-box h4 { margin-bottom: 10px; font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: #a99b8d; }
-        .create-room-box input { width: 100%; padding: 9px 12px; margin-bottom: 8px; font-family: inherit; font-size: 12.5px; color: var(--ink); background: #fbf6ef; border: 1px solid var(--line-strong); border-radius: 10px; outline: none; transition: .18s; }
-        .create-room-box input::placeholder { color: #b7aa9d; }
-        .create-room-box input:focus { border-color: rgba(221, 107, 69, .6); background: #fff; box-shadow: 0 0 0 3px rgba(221, 107, 69, .10); }
-        .btn-secondary { width: 100%; padding: 10px; border: none; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: 12.5px; font-weight: 650; letter-spacing: .3px; color: #fff; background: linear-gradient(135deg, #df7a52, #c95733); box-shadow: 0 8px 18px -10px rgba(201, 87, 51, .8); transition: .18s; }
+        .create-room-box { margin: 8px 12px 12px; padding: 12px; border-radius: 15px; background: #fffdfa; border: 1px solid var(--line); }
+        .create-room-box h4 { margin-bottom: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: #a99b8d; }
+        .create-room-box input, .ext-input {
+            width: 100%; padding: 8px 11px; margin-bottom: 7px; font-family: inherit; font-size: 12.2px; color: var(--ink);
+            background: #fbf6ef; border: 1px solid var(--line-strong); border-radius: 9px; outline: none; transition: .18s;
+        }
+        .create-room-box input:focus, .ext-input:focus { border-color: rgba(221, 107, 69, .6); background: #fff; box-shadow: 0 0 0 3px rgba(221, 107, 69, .10); }
+        .btn-secondary {
+            width: 100%; padding: 9px; border: none; border-radius: 10px; cursor: pointer;
+            font-family: inherit; font-size: 12.2px; font-weight: 650; color: #fff;
+            background: linear-gradient(135deg, #df7a52, #c95733); transition: .18s;
+        }
         .btn-secondary:hover { transform: translateY(-1px); filter: saturate(1.05); }
+        .btn-outline {
+            padding: 6px 10px; border-radius: 9px; cursor: pointer;
+            font-family: inherit; font-size: 11.5px; font-weight: 600; color: var(--ink-soft);
+            background: #fffdfa; border: 1px solid var(--line-strong); transition: .16s;
+        }
+        .btn-outline:hover { border-color: rgba(221, 107, 69, .45); color: var(--accent-2); background: #fff7f2; }
 
+        /* 中栏：实时聊天 */
         #chat-area {
             flex: 1; min-width: 0; display: flex; flex-direction: column;
             background:
                 radial-gradient(800px 420px at 100% 0%, rgba(253, 233, 216, .55), transparent 60%),
                 linear-gradient(180deg, #fffdfa 0%, #fdf9f3 100%);
         }
-        #chat-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 17px 24px; background: rgba(255, 253, 250, .82); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px); }
-        .room-identity { display: flex; align-items: center; gap: 13px; min-width: 0; }
-        .room-badge { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 14px; font-size: 17px; font-weight: 700; color: #a9572f; background: linear-gradient(135deg, #fdeade, #f7dcc8); border: 1px solid rgba(221, 107, 69, .16); }
+        #chat-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 15px 22px; background: rgba(255, 253, 250, .86); border-bottom: 1px solid var(--line); }
+        .room-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
+        .room-badge { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 13px; font-size: 16px; font-weight: 700; color: #a9572f; background: linear-gradient(135deg, #fdeade, #f7dcc8); border: 1px solid rgba(221, 107, 69, .16); }
         .room-titles { min-width: 0; }
-        .room-titles h3 { font-size: 16px; font-weight: 680; letter-spacing: -.2px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .room-titles p { margin-top: 3px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-titles h3 { font-size: 15.5px; font-weight: 680; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .room-titles p { margin-top: 2px; font-size: 11.2px; color: var(--muted); }
         .header-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
-        #messages { flex: 1; overflow-y: auto; padding: 24px 26px 8px; display: flex; flex-direction: column; gap: 18px; }
+        #messages { flex: 1; overflow-y: auto; padding: 20px 22px 8px; display: flex; flex-direction: column; gap: 16px; }
         #messages.empty-state { align-items: center; justify-content: center; padding: 24px; }
-        .empty-inner { display: flex; flex-direction: column; align-items: center; max-width: 300px; text-align: center; }
-        .empty-icon { width: 58px; height: 58px; margin-bottom: 16px; display: grid; place-items: center; border-radius: 18px; color: #c98a5e; background: linear-gradient(135deg, #fdf0e6, #f7e0cd); border: 1px solid rgba(221, 107, 69, .14); box-shadow: 0 16px 32px -20px rgba(207, 90, 53, .6); }
-        .empty-icon svg { width: 26px; height: 26px; }
-        .empty-icon.small { width: 48px; height: 48px; margin: 0 auto 14px; border-radius: 15px; }
-        .empty-icon.small svg { width: 22px; height: 22px; }
+        .empty-inner, .chat-empty { display: flex; flex-direction: column; align-items: center; max-width: 300px; text-align: center; margin: auto; }
+        .empty-icon { width: 56px; height: 56px; margin-bottom: 14px; display: grid; place-items: center; border-radius: 17px; color: #c98a5e; background: linear-gradient(135deg, #fdf0e6, #f7e0cd); border: 1px solid rgba(221, 107, 69, .14); }
+        .empty-icon svg { width: 25px; height: 25px; }
         .empty-inner h4, .chat-empty h4 { font-size: 14.5px; font-weight: 650; color: var(--ink-soft); }
         .empty-inner p, .chat-empty p { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
-        .chat-empty { display: flex; flex-direction: column; align-items: center; margin: auto; max-width: 320px; text-align: center; }
 
-        .msg-row { display: flex; align-items: flex-start; gap: 10px; max-width: 100%; animation: msgIn .28s cubic-bezier(.2, .8, .2, 1); }
+        .msg-row { display: flex; align-items: flex-start; gap: 10px; max-width: 100%; animation: msgIn .25s ease; }
         @keyframes msgIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
         .msg-row.self { flex-direction: row-reverse; }
-        .avatar.msg-avatar { width: 34px; height: 34px; margin-top: 2px; border-radius: 50%; font-size: 13px; box-shadow: 0 6px 14px -10px rgba(72, 42, 20, .5); }
-        .msg-body { display: flex; flex-direction: column; min-width: 0; max-width: min(68%, 560px); }
+        .avatar.msg-avatar { width: 32px; height: 32px; margin-top: 2px; border-radius: 50%; font-size: 12.5px; }
+        .msg-body { display: flex; flex-direction: column; min-width: 0; max-width: min(72%, 520px); }
         .msg-row.self .msg-body { align-items: flex-end; }
-        .msg-meta { margin: 0 2px 5px; font-size: 11px; letter-spacing: .2px; color: var(--muted); }
-        .msg-row.self .msg-meta { text-align: right; }
-        .msg-bubble { padding: 11px 15px; border-radius: 16px; font-size: 13.8px; line-height: 1.6; color: var(--ink); background: #f4ede3; border: 1px solid rgba(74, 53, 38, .06); white-space: pre-wrap; word-break: break-word; box-shadow: 0 6px 16px -16px rgba(72, 42, 20, .4); }
+        .msg-meta { margin: 0 2px 4px; font-size: 11px; color: var(--muted); }
+        .msg-bubble { padding: 10px 14px; border-radius: 15px; font-size: 13.5px; line-height: 1.6; color: var(--ink); background: #f4ede3; white-space: pre-wrap; word-break: break-word; }
         .msg-row:not(.self) .msg-bubble { border-bottom-left-radius: 5px; }
-        .msg-row.self .msg-bubble { color: #fff; background: linear-gradient(135deg, #e8835c 0%, #d15d37 100%); border-color: transparent; border-bottom-right-radius: 5px; box-shadow: 0 12px 26px -14px rgba(207, 90, 53, .85), inset 0 1px 0 rgba(255, 255, 255, .18); }
+        .msg-row.self .msg-bubble { color: #fff; background: linear-gradient(135deg, #e8835c 0%, #d15d37 100%); border-bottom-right-radius: 5px; }
 
-        #input-area { padding: 14px 24px 22px; display: flex; align-items: center; gap: 10px; }
-        .composer { flex: 1; display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 16px; background: #fff; border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: 0 10px 26px -22px rgba(72, 42, 20, .6); transition: border-color .2s, box-shadow .2s; }
-        .composer:focus-within { border-color: rgba(221, 107, 69, .55); box-shadow: 0 0 0 4px rgba(221, 107, 69, .10), 0 10px 26px -22px rgba(72, 42, 20, .6); }
-        .composer input { flex: 1; min-width: 0; padding: 10px 0; border: none; outline: none; background: transparent; font-family: inherit; font-size: 14px; color: var(--ink); }
-        .composer input::placeholder { color: #b7aa9d; }
-        .send-btn { flex: none; display: inline-flex; align-items: center; gap: 7px; padding: 10px 16px; border: none; border-radius: 11px; cursor: pointer; font-family: inherit; font-size: 13px; font-weight: 650; letter-spacing: .3px; color: #fff; background: linear-gradient(135deg, #e8835c, #d15d37); box-shadow: 0 10px 20px -10px rgba(207, 90, 53, .8); transition: .18s; }
-        .send-btn:hover { transform: translateY(-1px); filter: saturate(1.05); }
-        .send-btn svg { width: 14px; height: 14px; }
-
-        * { scrollbar-width: thin; scrollbar-color: rgba(74, 53, 38, .2) transparent; }
-        *::-webkit-scrollbar { width: 8px; height: 8px; }
-        *::-webkit-scrollbar-track { background: transparent; }
-        *::-webkit-scrollbar-thumb { background: rgba(74, 53, 38, .14); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
-        *::-webkit-scrollbar-thumb:hover { background: rgba(74, 53, 38, .24); background-clip: padding-box; }
-
-        @media (max-width: 900px) {
-            #login-container { flex-direction: column; max-width: 460px; min-height: 0; }
-            .login-brand { padding: 30px 30px 26px; gap: 22px; }
-            .login-brand::before { width: 300px; height: 300px; right: -140px; bottom: -160px; }
-            .login-brand::after { display: none; }
-            .brand-copy h1 { font-size: 25px; line-height: 1.35; }
-            .brand-sub { margin-top: 10px; font-size: 13px; }
-            .brand-points, .brand-foot { display: none; }
-            .login-form { padding: 32px 30px 34px; }
-            .login-form h2 { font-size: 23px; }
-            .form-sub { margin-bottom: 22px; }
-            #app-container { height: calc(100vh - 44px); }
-            #sidebar { width: 250px; }
-            .create-room-box { margin: 8px 10px 12px; padding: 12px; }
-            #messages { padding: 20px 18px 8px; }
-            #chat-header { padding: 14px 18px; }
-            #input-area { padding: 12px 18px 18px; }
+        .sys-notice {
+            align-self: center; padding: 6px 13px; border-radius: 999px; font-size: 11.5px;
+            color: var(--accent-2); background: rgba(221, 107, 69, .10);
+            border: 1px solid rgba(221, 107, 69, .18); max-width: 90%; text-align: center;
         }
 
-        @media (max-width: 680px) {
-            body { padding: 14px; }
-            #app-container { flex-direction: column; height: calc(100vh - 28px); border-radius: 22px; }
-            #sidebar { width: 100%; max-height: 52%; border-right: none; border-bottom: 1px solid var(--line); }
-            .side-brand { padding: 14px 16px 10px; }
-            .me-card { margin: 0 12px 10px; }
-            #chat-area { flex: 1; }
+        #input-area { padding: 12px 22px 18px; display: flex; align-items: center; gap: 10px; }
+        .composer { flex: 1; display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 15px; background: #fff; border: 1px solid var(--line-strong); border-radius: 15px; }
+        .composer:focus-within { border-color: rgba(221, 107, 69, .55); box-shadow: 0 0 0 4px rgba(221, 107, 69, .10); }
+        .composer input { flex: 1; min-width: 0; padding: 9px 0; border: none; outline: none; background: transparent; font-family: inherit; font-size: 13.8px; color: var(--ink); }
+        .send-btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 9px 15px; border: none; border-radius: 10px; cursor: pointer; font-family: inherit; font-size: 12.8px; font-weight: 650; color: #fff; background: linear-gradient(135deg, #e8835c, #d15d37); }
+        .send-btn svg { width: 14px; height: 14px; }
+
+        /* 右栏：频道福利红包 */
+        #packet-panel {
+            width: 312px; flex: none; display: flex; flex-direction: column; gap: 12px;
+            padding: 16px 14px; overflow-y: auto;
+            background: linear-gradient(180deg, #fcf8f2 0%, #f7f0e6 100%);
+            border-left: 1px solid var(--line);
+        }
+        .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
+        .panel-title { font-size: 14px; font-weight: 700; color: var(--ink); }
+
+        .ext-card { padding: 12px 13px; border-radius: 15px; background: #fffdfa; border: 1px solid var(--line); }
+        .ext-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+        .ext-card-title { font-size: 12.4px; font-weight: 700; color: var(--ink); }
+
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+        .packet-list { display: flex; flex-direction: column; gap: 9px; }
+        .packet-card {
+            padding: 11px 12px; border-radius: 14px;
+            background: linear-gradient(145deg, #fff6f0 0%, #fde8db 100%);
+            border: 1px solid rgba(221, 107, 69, .24);
+        }
+        .packet-card.soldout { background: #f5efe7; border-color: var(--line); opacity: .78; }
+        .packet-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+        .packet-title { font-size: 13px; font-weight: 700; color: #7e2b14; }
+        .packet-card.soldout .packet-title { color: var(--ink-soft); }
+        .packet-amt { flex: none; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #e8835c, #c4512e); }
+        .packet-meta { margin-top: 5px; font-size: 11.2px; color: var(--ink-soft); display: flex; justify-content: space-between; }
+        .btn-grab {
+            width: 100%; margin-top: 9px; padding: 8px 10px; border: none; border-radius: 9px;
+            cursor: pointer; font-family: inherit; font-size: 12px; font-weight: 700; color: #fff;
+            background: linear-gradient(135deg, #e8835c, #c4512e);
+        }
+        .btn-grab:disabled { background: #c9bfb5; cursor: not-allowed; }
+
+        * { scrollbar-width: thin; scrollbar-color: rgba(74, 53, 38, .2) transparent; }
+        *::-webkit-scrollbar { width: 7px; height: 7px; }
+        *::-webkit-scrollbar-thumb { background: rgba(74, 53, 38, .15); border-radius: 99px; }
+
+        @media (max-width: 1120px) { #packet-panel { width: 276px; } #sidebar { width: 236px; } }
+        @media (max-width: 900px) {
+            #login-container { flex-direction: column; max-width: 460px; min-height: 0; }
+            .brand-points, .brand-foot { display: none; }
+            #app-container { flex-direction: column; height: auto; min-height: calc(100vh - 28px); }
+            #sidebar, #packet-panel { width: 100%; border-right: none; border-left: none; }
+            #sidebar { border-bottom: 1px solid var(--line); max-height: 300px; }
+            #chat-area { min-height: 420px; }
+            #packet-panel { border-top: 1px solid var(--line); max-height: 380px; }
         }
     </style>
 </head>
@@ -309,7 +328,9 @@
 
     <div class="bg-orb orb-1"></div>
     <div class="bg-orb orb-2"></div>
+    <div id="toast-stack"></div>
 
+    <!-- ==================== 登录页 ==================== -->
     <main id="login-container">
         <section class="login-brand">
             <div class="brand">
@@ -329,15 +350,15 @@
                 <ul class="brand-points">
                     <li>
                         <span class="pt-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.4 2.4 4.6-5"/></svg></span>
-                        实时频道，随时保持同频
-                    </li>
-                    <li>
-                        <span class="pt-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 5.8a3 3 0 0 1 0 5.7"/><path d="M17.5 14.2A5 5 0 0 1 20.5 19"/></svg></span>
-                        私有协作，专注重要对话
+                        实时频道与公共大厅，随时保持同频
                     </li>
                     <li>
                         <span class="pt-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5L19.5 10H13l0-8Z"/></svg></span>
-                        稳定连接，安心专注工作
+                        频道限量福利红包，并发防超卖
+                    </li>
+                    <li>
+                        <span class="pt-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+                        稳定连接与高可用缓存加速
                     </li>
                 </ul>
             </div>
@@ -380,7 +401,9 @@
         </section>
     </main>
 
+    <!-- ==================== 主应用 ==================== -->
     <div id="app-container">
+        <!-- 左栏：频道列表 -->
         <aside id="sidebar">
             <div class="side-brand">
                 <span class="brand-mark small" aria-hidden="true">
@@ -423,6 +446,7 @@
             </div>
         </aside>
 
+        <!-- 中栏：实时聊天 -->
         <section id="chat-area">
             <header id="chat-header">
                 <div class="room-identity">
@@ -459,12 +483,41 @@
                 </div>
             </div>
         </section>
+
+        <!-- 右栏：频道福利红包 -->
+        <aside id="packet-panel">
+            <div class="panel-head">
+                <span class="panel-title">频道福利红包</span>
+            </div>
+
+            <div class="ext-card">
+                <div class="ext-card-head">
+                    <span class="ext-card-title">发限量红包</span>
+                </div>
+                <input class="ext-input" type="text" id="pkt-title" placeholder="红包标题" value="频道限时福利红包">
+                <div class="form-row">
+                    <input class="ext-input" type="number" id="pkt-count" min="1" max="1000" value="3" placeholder="份数">
+                    <input class="ext-input" type="number" id="pkt-amount" min="1" max="10000" value="50" placeholder="单份金额">
+                </div>
+                <button class="btn-secondary" onclick="createPacket()">发放限量红包</button>
+            </div>
+
+            <div class="ext-card">
+                <div class="ext-card-head">
+                    <span class="ext-card-title">当前频道红包</span>
+                    <button class="btn-outline" onclick="listPackets()">刷新</button>
+                </div>
+                <div id="packet-list" class="packet-list">
+                    <div class="room-empty">请先选择一个频道</div>
+                </div>
+            </div>
+        </aside>
     </div>
 
     <script>
         // ==================== 全局配置 ====================
         const SERVER_PORT = 8080;
-        const SERVER_HOST = location.hostname || "115.159.39.51"; // 自动跟随页面访问地址
+        const SERVER_HOST = location.hostname || "115.159.39.51";
         const WS_URL = `ws://${SERVER_HOST}:${SERVER_PORT}`;
         // ==================================================
 
@@ -474,6 +527,7 @@
         let currentRoomId = null;
         let heartbeatTimer = null;
         let rooms = {};
+        let packetsMap = {};
 
         const messagesEl = document.getElementById("messages");
         const emptyStateHtml = messagesEl.innerHTML;
@@ -481,10 +535,25 @@
         function getReqId() { return "req_" + (++reqIdCounter); }
 
         function sendWsMsg(action, data = null) {
-            if (!ws || ws.readyState !== WebSocket.OPEN) return;
-            const payload = { action: action, req_id: getReqId() };
+            if (!ws || ws.readyState !== WebSocket.OPEN) return null;
+            const reqId = getReqId();
+            const payload = { action: action, req_id: reqId };
             if (data) payload.data = data;
             ws.send(JSON.stringify(payload));
+            return reqId;
+        }
+
+        function showToast(text, type = "info") {
+            const stack = document.getElementById("toast-stack");
+            const el = document.createElement("div");
+            el.className = "toast " + type;
+            el.textContent = text;
+            stack.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = "0";
+                el.style.transition = "opacity .25s";
+                setTimeout(() => el.remove(), 260);
+            }, 3000);
         }
 
         function setStatus(text, state = "") {
@@ -526,10 +595,9 @@
         function connectAndLogin() {
             const user = document.getElementById("username").value.trim();
             const pass = document.getElementById("password").value.trim();
-            if (!user || !pass) return alert("请输入用户名与密码！");
+            if (!user || !pass) return showToast("请输入用户名与密码", "warn");
 
             setStatus("正在建立连接 " + WS_URL + " ...", "is-pending");
-
             if (ws) { ws.onclose = null; ws.close(); ws = null; }
             if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
 
@@ -539,7 +607,6 @@
                 setStatus("连接已建立，正在校验身份…", "is-pending");
                 currentUser = user;
                 sendWsMsg("login/register/logout", { name: user, password: pass });
-
                 heartbeatTimer = setInterval(() => {
                     if (ws && ws.readyState === WebSocket.OPEN) sendWsMsg("ping");
                 }, 5000);
@@ -564,6 +631,7 @@
             currentUser = "";
             currentRoomId = null;
             rooms = {};
+            packetsMap = {};
             if (ws) { ws.onclose = null; ws.close(); ws = null; }
 
             document.getElementById("room-list").innerHTML = "";
@@ -576,13 +644,24 @@
             document.getElementById("my-name").textContent = "";
             document.getElementById("my-avatar").textContent = "";
             document.getElementById("msg-input").value = "";
+            document.getElementById("packet-list").innerHTML = '<div class="room-empty">请先选择一个频道</div>';
 
             showLogin("终端已断开", "");
         }
 
         function handleServerMessage(res) {
             if (res.status === "error" || res.status === "fail") {
-                alert("操作失败：" + res.message);
+                if (res.action === "grab_packet") {
+                    const pid = res.data && res.data.packet_id;
+                    if (pid && packetsMap[pid]) {
+                        if (res.data.code === "ALREADY_GRABBED") packetsMap[pid].grabbed = true;
+                        if (res.data.code === "SOLD_OUT") packetsMap[pid].remain_count = 0;
+                        renderPackets();
+                    }
+                    showToast(res.message || "抢红包失败", "warn");
+                } else {
+                    showToast("操作失败：" + (res.message || "未知错误"), "error");
+                }
                 return;
             }
 
@@ -592,6 +671,7 @@
                     document.getElementById("my-name").textContent = currentUser;
                     setAvatar(document.getElementById("my-avatar"), currentUser);
                     setStatus("已连接到工作空间", "is-online");
+                    showToast(res.message || "登录成功", "ok");
                     getRooms();
                     break;
 
@@ -614,6 +694,7 @@
 
                 case "receive_room":
                     appendRoom(res.data.room_id, res.data.room_name, true);
+                    showToast(`你被拉入新频道「${res.data.room_name}」`, "info");
                     break;
 
                 case "receive_msg":
@@ -634,12 +715,69 @@
                     break;
 
                 case "create_room":
-                    alert("频道创建成功！");
+                    showToast("频道创建成功！", "ok");
                     getRooms();
                     break;
+
+                case "create_packet": {
+                    const pkt = res.data.packet;
+                    if (String(pkt.room_id) === String(currentRoomId)) {
+                        packetsMap[pkt.packet_id] = pkt;
+                        renderPackets();
+                        appendSystemNotice(`你发出了限量红包「${pkt.title}」（共 ${pkt.total_count} 份，每份 ¥${pkt.amount_each}）`);
+                    }
+                    showToast("红包已发出", "ok");
+                    break;
+                }
+
+                case "receive_packet": {
+                    const pkt = res.data;
+                    if (String(pkt.room_id) === String(currentRoomId)) {
+                        packetsMap[pkt.packet_id] = pkt;
+                        renderPackets();
+                        appendSystemNotice(`${pkt.sender_name} 发出了限量红包「${pkt.title}」（${pkt.total_count} 份），快去右侧抢！`);
+                    }
+                    showToast(`${pkt.sender_name} 发了一个新红包！`, "info");
+                    break;
+                }
+
+                case "list_packets":
+                    // 校验 room_id，防止快速切换频道时旧请求的延迟回包覆盖新频道
+                    if (String(res.data.room_id) !== String(currentRoomId)) return;
+                    packetsMap = {};
+                    (res.data.packets || []).forEach(p => { packetsMap[p.packet_id] = p; });
+                    renderPackets();
+                    break;
+
+                case "grab_packet": {
+                    const d = res.data;
+                    if (String(d.room_id) === String(currentRoomId)) {
+                        if (packetsMap[d.packet_id]) {
+                            packetsMap[d.packet_id].remain_count = d.remain_count;
+                            packetsMap[d.packet_id].grabbed = true;
+                            renderPackets();
+                        }
+                        appendSystemNotice(`你抢到了红包 #${d.packet_id}（¥${d.amount}，剩余 ${d.remain_count} 份）`);
+                    }
+                    showToast(res.message || `抢到 ¥${d.amount}！`, "ok");
+                    break;
+                }
+
+                case "packet_grabbed": {
+                    const d = res.data;
+                    if (String(d.room_id) === String(currentRoomId)) {
+                        if (packetsMap[d.packet_id]) {
+                            packetsMap[d.packet_id].remain_count = d.remain_count;
+                            renderPackets();
+                        }
+                        appendSystemNotice(`${d.grabber_name} 抢到了红包 #${d.packet_id}（剩余 ${d.remain_count} 份）`);
+                    }
+                    break;
+                }
             }
         }
 
+        // ==================== 频道与消息 ====================
         function getRooms() { sendWsMsg("get_rooms"); }
 
         function createRoom() {
@@ -647,7 +785,7 @@
             const memEl = document.getElementById("new-room-members");
             const name = nameEl.value.trim();
             const memStr = memEl.value.trim();
-            if (!name) return alert("频道名称不能为空");
+            if (!name) return showToast("频道名称不能为空", "warn");
 
             let members = memStr.split(/[,，]/).map(s => s.trim()).filter(s => s !== "");
             if (!members.includes(currentUser)) members.push(currentUser);
@@ -668,12 +806,17 @@
             document.getElementById("room-subtitle").textContent = `频道 ID · ${roomId}`;
             document.getElementById("room-badge").textContent = (Array.from(roomName || "#")[0] || "#");
 
+            // 立即清空旧频道消息与红包，防止残留旧频道数据
             messagesEl.innerHTML = "";
             messagesEl.classList.remove("empty-state");
             document.getElementById("input-area").style.display = "flex";
 
+            packetsMap = {};
+            document.getElementById("packet-list").innerHTML = '<div class="room-empty">正在加载频道红包…</div>';
+
             renderRooms();
             sendWsMsg("pull_room_history", { room_id: roomId });
+            listPackets(roomId);
         }
 
         function sendMsg() {
@@ -687,20 +830,14 @@
             const ul = document.getElementById("room-list");
             const ids = Object.keys(rooms);
             ul.innerHTML = "";
-
             if (ids.length === 0) {
-                const empty = document.createElement("li");
-                empty.className = "room-empty";
-                empty.textContent = "暂无频道，先创建一个吧";
-                ul.appendChild(empty);
+                ul.innerHTML = '<li class="room-empty">暂无频道，先创建一个吧</li>';
                 return;
             }
-
             ids.forEach(id => {
                 const room = rooms[id];
                 const li = document.createElement("li");
                 li.className = "room-item" + (String(room.id) === String(currentRoomId) ? " active" : "");
-                li.id = `room-${room.id}`;
                 li.onclick = () => selectRoom(room.id, room.name);
 
                 const icon = document.createElement("span");
@@ -714,17 +851,16 @@
                 const badges = document.createElement("span");
                 badges.className = "room-badges";
                 if (room.isNew) {
-                    const badge = document.createElement("span");
-                    badge.className = "new-pill";
-                    badge.textContent = "新";
-                    badges.appendChild(badge);
+                    const b = document.createElement("span");
+                    b.className = "new-pill";
+                    b.textContent = "新";
+                    badges.appendChild(b);
                 }
                 if (room.unread) {
-                    const dot = document.createElement("span");
-                    dot.className = "unread-dot";
-                    badges.appendChild(dot);
+                    const d = document.createElement("span");
+                    d.className = "unread-dot";
+                    badges.appendChild(d);
                 }
-
                 li.append(icon, name, badges);
                 ul.appendChild(li);
             });
@@ -740,13 +876,11 @@
             (list || []).forEach(room => {
                 rooms[room.id] = { id: room.id, name: room.name, unread: 0, isNew: false };
             });
-
             if (!list || list.length === 0) {
                 currentRoomId = null;
                 renderRooms();
                 return;
             }
-
             renderRooms();
             if (currentRoomId === null || !rooms[currentRoomId]) {
                 selectRoom(list[0].id, list[0].name);
@@ -756,15 +890,10 @@
         function renderMessages(messages) {
             messagesEl.innerHTML = "";
             messagesEl.classList.remove("empty-state");
-
             if (!messages || messages.length === 0) {
-                const empty = document.createElement("div");
-                empty.className = "chat-empty";
-                empty.innerHTML = '<div class="empty-icon small"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4.5 19.5l1.3-4.1A7.5 7.5 0 1 1 20.5 11.5Z"/></svg></div><h4>这里还很安静</h4><p>发送第一条消息，开始这段对话。</p>';
-                messagesEl.appendChild(empty);
+                messagesEl.innerHTML = '<div class="chat-empty"><div class="empty-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 11.5a7.5 7.5 0 0 1-10.9 6.7L4.5 19.5l1.3-4.1A7.5 7.5 0 1 1 20.5 11.5Z"/></svg></div><h4>这里还很安静</h4><p>发送第一条消息，开始这段对话。</p></div>';
                 return;
             }
-
             messages.slice().reverse().forEach(msg => {
                 appendMessage(msg.sender_name, msg.content, msg.sender_name === currentUser);
             });
@@ -772,6 +901,9 @@
         }
 
         function appendMessage(senderName, content, isSelf) {
+            const empty = messagesEl.querySelector(".chat-empty");
+            if (empty) empty.remove();
+
             const row = document.createElement("div");
             row.className = "msg-row" + (isSelf ? " self" : "");
 
@@ -796,6 +928,94 @@
             const nearBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 90;
             messagesEl.appendChild(row);
             if (nearBottom || isSelf) messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        function appendSystemNotice(text) {
+            const empty = messagesEl.querySelector(".chat-empty");
+            if (empty) empty.remove();
+            const div = document.createElement("div");
+            div.className = "sys-notice";
+            div.textContent = text;
+            messagesEl.appendChild(div);
+            messagesEl.scrollTop = messagesEl.scrollHeight;
+        }
+
+        // ==================== 频道限量红包 ====================
+        function createPacket() {
+            if (currentRoomId === null) return showToast("请先选择一个频道", "warn");
+            const title = document.getElementById("pkt-title").value.trim() || "频道限时福利红包";
+            const total_count = parseInt(document.getElementById("pkt-count").value, 10);
+            const amount_each = parseInt(document.getElementById("pkt-amount").value, 10);
+            if (!total_count || total_count < 1) return showToast("份数至少为 1", "warn");
+            if (!amount_each || amount_each < 1) return showToast("单份金额至少为 1", "warn");
+
+            sendWsMsg("create_packet", {
+                room_id: currentRoomId,
+                title: title,
+                total_count: total_count,
+                amount_each: amount_each
+            });
+        }
+
+        function listPackets(roomId = currentRoomId) {
+            if (roomId === null) return;
+            sendWsMsg("list_packets", { room_id: roomId });
+        }
+
+        function grabPacket(packetId) {
+            sendWsMsg("grab_packet", { packet_id: packetId, room_id: currentRoomId });
+        }
+
+        function renderPackets() {
+            const wrap = document.getElementById("packet-list");
+            const ids = Object.keys(packetsMap).sort((a, b) => Number(b) - Number(a));
+            wrap.innerHTML = "";
+            if (ids.length === 0) {
+                wrap.innerHTML = '<div class="room-empty">当前频道还没有红包，发一个试试</div>';
+                return;
+            }
+            ids.forEach(id => {
+                const p = packetsMap[id];
+                const soldOut = Number(p.remain_count) <= 0;
+                const card = document.createElement("div");
+                card.className = "packet-card" + (soldOut ? " soldout" : "");
+
+                const top = document.createElement("div");
+                top.className = "packet-top";
+                const title = document.createElement("div");
+                title.className = "packet-title";
+                title.textContent = p.title;
+                const amt = document.createElement("span");
+                amt.className = "packet-amt";
+                amt.textContent = `¥${p.amount_each}`;
+                top.append(title, amt);
+
+                const meta = document.createElement("div");
+                meta.className = "packet-meta";
+                meta.innerHTML = `<span>发起人: ${escapeHtml(p.sender_name)}</span><span>剩余 <b>${p.remain_count}</b> / ${p.total_count} 份</span>`;
+
+                const grabBtn = document.createElement("button");
+                grabBtn.className = "btn-grab";
+                if (p.grabbed) {
+                    grabBtn.textContent = "已领取";
+                    grabBtn.disabled = true;
+                } else if (soldOut) {
+                    grabBtn.textContent = "已抢完";
+                    grabBtn.disabled = true;
+                } else {
+                    grabBtn.textContent = "立即抢红包";
+                    grabBtn.onclick = () => grabPacket(p.packet_id);
+                }
+
+                card.append(top, meta, grabBtn);
+                wrap.appendChild(card);
+            });
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, s => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+            }[s]));
         }
     </script>
 </body>
