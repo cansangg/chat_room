@@ -135,8 +135,6 @@ public:
                         }
 
                         if (gen != fd_gen[_fd]) continue; // 单fd串行不用管gen，但慢任务导致fd无缘无故被踢无法避免
-
-                        ToggleMonitoring(_fd, EPOLLIN); 
                         
                         ssize_t rem = is_websocket[_fd] ? connected_sockets[_fd].appendAndSend_Ws(res) : connected_sockets[_fd].appendAndSend(res);
                         if (rem > 0 && !write_wait[_fd]) ToggleMonitoring(_fd, EPOLLOUT);
@@ -157,6 +155,29 @@ public:
                             case 3:
                                 is_websocket[_fd] = true;
                                 break;
+                        }
+
+                        if (connected_sockets[_fd].in_buffer.size()) { //防粘包
+                            int sta;
+                            std::string req;
+                            if (is_websocket[_fd]) {
+                                auto [x, y] = connected_sockets[_fd].readRequest_Ws();
+                                sta = x, req = y;
+                            } else {
+                                auto [x, y, z] = connected_sockets[_fd].readHttpRequest();
+                                sta = x, req = y + z;
+                            }
+
+                            if (sta == 0) { 
+                                ToggleMonitoring(_fd, EPOLLIN);    
+                                continue; 
+                            } 
+                            if (sta == -1) {
+                                to_remove.push_back(_fd);
+                                continue; 
+                            }
+
+                            task_queue.push(Task{_fd, fd_to_user[_fd], fd_gen[_fd], req});
                         }
                     }
                 } else if (fd == listener.fd) { 
