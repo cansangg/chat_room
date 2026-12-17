@@ -138,6 +138,7 @@ public:
                         
                         ssize_t rem = is_websocket[_fd] ? connected_sockets[_fd].appendAndSend_Ws(res) : connected_sockets[_fd].appendAndSend(res);
                         if (rem > 0 && !write_wait[_fd]) ToggleMonitoring(_fd, EPOLLOUT);
+                        last_active_time[_fd] = std::chrono::system_clock::now(); //发回结果时也更新活跃时间
 
                         switch (type) {
                             case 0:
