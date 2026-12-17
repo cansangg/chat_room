@@ -178,6 +178,8 @@ public:
                             }
 
                             task_queue.push(Task{_fd, fd_to_user[_fd], fd_gen[_fd], req});
+                        } else {
+                            ToggleMonitoring(_fd, EPOLLIN);
                         }
                     }
                 } else if (fd == listener.fd) { 
