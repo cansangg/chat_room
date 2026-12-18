@@ -28,7 +28,7 @@ static const std::string kNullSentinel = "__NULL__";
 
 
 // ==============================================================================
-// 全局看门狗锁表：记录当前存活的分布式锁 (lock_key -> {token, ttl_ms})
+// 全局看门狗锁表：记录当前存活的分布式锁 (room_lock_key -> {token, ttl_ms})
 // 后台看门狗线程持有独立 RedisClient 连接，每 3 秒统一用 Lua 续期到 10 秒
 // ==============================================================================
 static std::mutex g_locks_mtx;
@@ -103,15 +103,15 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
     if (room_id <= 0) return json::array();
 
     std::string room_id_str = std::to_string(room_id);
-    std::string room_key = "room_history_" + room_id_str;
-    std::string lock_key = "lock:room_history:" + room_id_str;
+    std::string room_info_key = "room_history_" + room_id_str;
+    std::string room_lock_key = "lock:room_history:" + room_id_str;
 
     auto readCache = [&](json& out) -> bool {
         std::string cached;
-        try { cached = redis.get(room_key); } catch (...) { return false; }
+        try { cached = redis.get(room_info_key); } catch (...) { return false; }
         if (cached.empty()) return false;
         if (cached == kNullSentinel) {
-            out = json::array(); // 命中空值哨兵，拦截缓存穿透
+            out = json::array(); // 命中空值哨兵，防穿透
             return true;
         }
         out = json::parse(cached);
@@ -123,7 +123,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
     // 2. 防击穿：Redis 分布式互斥锁（TTL 10s + 看门狗 3s 续期）+ Double-Check + 退避重试
     for (int attempt = 0; attempt < 6; ++attempt) {
-        RedisLockGuard lock(redis, lock_key, kLockTtlMs);
+        RedisLockGuard lock(redis, room_lock_key, kLockTtlMs);
         if (lock.locked) {
             if (readCache(messages)) return messages;
 
@@ -142,11 +142,11 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
             if (!room_exists) {
                 // 防穿透第二关：房间不存在，回写短 TTL 空值哨兵（30~50s）
-                try { redis.set(room_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
+                try { redis.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
                 return json::array();
             } else {
                 // 3. 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
-                try { redis.set(room_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
+                try { redis.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
                 return messages;
             }
         }
@@ -468,7 +468,44 @@ int main() {
                                 result_queue.push(broadcast_res);
                             }
                         }
-                        // ==================== 7. 发频道限量红包（初始化防超卖库存） ====================
+                        
+                        // ==================== 7. 拉取当前频道红包列表 ====================
+                        else if (cur_action == "list_packets") {
+                            if (task.user == -1) throw std::runtime_error("未登录");
+
+                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
+                            if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
+
+                            json pkt_list = json::array();
+                            process([&]() {
+                                std::string sql =
+                                    "SELECT p.packet_id, p.room_id, p.sender_name, p.title, "
+                                    "       p.total_count, p.remain_count, p.amount_each, "
+                                    "       (r.id IS NOT NULL) AS grabbed "
+                                    "FROM red_packets p "
+                                    "LEFT JOIN red_packet_records r "
+                                    "  ON p.packet_id = r.packet_id AND r.user_id = ? "
+                                    "WHERE p.room_id = ? "
+                                    "ORDER BY p.packet_id DESC LIMIT 15";
+                                auto rows = db.query(sql, {std::to_string(task.user), std::to_string(room_id)});
+
+                                for (const auto& r : rows) {
+                                    pkt_list.push_back({
+                                        {"packet_id", std::stoll(r.at("packet_id"))},
+                                        {"room_id", room_id},
+                                        {"sender_name", r.at("sender_name")},
+                                        {"title", r.at("title")},
+                                        {"total_count", std::stoi(r.at("total_count"))},
+                                        {"remain_count", std::stoi(r.at("remain_count"))},
+                                        {"amount_each", std::stoi(r.at("amount_each"))},
+                                        {"grabbed", r.at("grabbed") == "1"}
+                                    });
+                                }
+                            }, db);
+
+                            j_res["data"] = {{"room_id", room_id}, {"packets", pkt_list}};
+                        }
+                        // ==================== 8. 发频道限量红包 () ====================
                         else if (cur_action == "create_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
@@ -545,42 +582,6 @@ int main() {
                                 result_queue.push(broadcast_res);
                             }
                         }
-                        // ==================== 8. 拉取当前频道红包列表（单条 LEFT JOIN，消除 N+1 往返） ====================
-                        else if (cur_action == "list_packets") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-
-                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
-
-                            json pkt_list = json::array();
-                            process([&]() {
-                                std::string sql =
-                                    "SELECT p.packet_id, p.room_id, p.sender_name, p.title, "
-                                    "       p.total_count, p.remain_count, p.amount_each, "
-                                    "       (r.id IS NOT NULL) AS grabbed "
-                                    "FROM red_packets p "
-                                    "LEFT JOIN red_packet_records r "
-                                    "  ON p.packet_id = r.packet_id AND r.user_id = ? "
-                                    "WHERE p.room_id = ? "
-                                    "ORDER BY p.packet_id DESC LIMIT 15";
-                                auto rows = db.query(sql, {std::to_string(task.user), std::to_string(room_id)});
-
-                                for (const auto& r : rows) {
-                                    pkt_list.push_back({
-                                        {"packet_id", std::stoll(r.at("packet_id"))},
-                                        {"room_id", room_id},
-                                        {"sender_name", r.at("sender_name")},
-                                        {"title", r.at("title")},
-                                        {"total_count", std::stoi(r.at("total_count"))},
-                                        {"remain_count", std::stoi(r.at("remain_count"))},
-                                        {"amount_each", std::stoi(r.at("amount_each"))},
-                                        {"grabbed", r.at("grabbed") == "1"}
-                                    });
-                                }
-                            }, db);
-
-                            j_res["data"] = {{"room_id", room_id}, {"packets", pkt_list}};
-                        }
                         // ==================== 9. 抢红包（防超卖核心：Redis Lua 原子扣减 + MySQL 落库） ====================
                         else if (cur_action == "grab_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
@@ -593,7 +594,7 @@ int main() {
                             std::string users_key = "pkt:users:" + std::to_string(packet_id);
                             std::string uid_str = std::to_string(task.user);
 
-                            // 直接用通用 redis.evalInt 执行防超卖 Lua 脚本：一人一单 + 判库存 + DECR + SADD
+                            // 直接执行 redis Lua 脚本：一人一单 + 判库存 + DECR + SADD
                             static const std::string kGrabLua =
                                 "if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then return -2 end "
                                 "local stock = tonumber(redis.call('GET', KEYS[1])) "
@@ -722,7 +723,6 @@ int main() {
         while (true) {
             std::this_thread::sleep_for(std::chrono::milliseconds(kWatchdogIntervalMs));
 
-            // 先快照再释放互斥锁，避免网络 I/O 期间阻塞 Worker 线程加/解锁
             std::unordered_map<std::string, std::pair<std::string, int>> snapshot;
             {
                 std::lock_guard<std::mutex> lk(g_locks_mtx);
@@ -730,9 +730,9 @@ int main() {
                 snapshot = g_active_locks;
             }
 
-            for (const auto& [lock_key, info] : snapshot) {
+            for (const auto& [room_lock_key, info] : snapshot) {
                 try {
-                    watchdog_redis.evalInt(kRenewLua, {lock_key},
+                    watchdog_redis.evalInt(kRenewLua, {room_lock_key},
                                            {info.first, std::to_string(info.second)});
                 } catch (...) {}
             }

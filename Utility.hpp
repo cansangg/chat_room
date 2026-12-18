@@ -29,7 +29,8 @@ static int randomInt(int min_val, int max_val) {
 // 生成不重复的锁凭证
 static std::string makeLockToken() {
     static std::atomic<uint64_t> seq{0};
-    return std::to_string(++seq) + "_" + std::to_string(randomInt(1000, 9999));
+    auto tid = std::hash<std::thread::id>{}(std::this_thread::get_id());
+    return std::to_string(::getpid()) + "_" + std::to_string(randomInt(100000, 999999)) + "_" + std::to_string(tid) + "_" + std::to_string(++seq);
 }
 
 static int jsonToInt(const json& v, int fallback = -1) {
