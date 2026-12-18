@@ -85,7 +85,7 @@ void process(const std::function<void()>& f, MysqlClient& db) {
                 db.reconnect();
                 continue;
             } else if (err.find("Retry") != std::string::npos) {
-                db.rollback();
+                db.rollback(); //表锁死超时，死锁回退
                 continue;
             } else {
                 db.rollback();
@@ -656,10 +656,12 @@ int main() {
                                                         {users_key}, {std::to_string(ttl)});
                                                 }
                                                 redis_core.set(stock_key, std::to_string(db_remain), ttl);
-                                            } 
-                                            break;
+                                                break; // 缓存已建好，退出执行Lua脚本
+                                            } else {
+                                                break; // 红包不存在，不建缓存
+                                            }
                                         } else {
-                                            break;
+                                            break; //缓存已建好，退出执行Lua脚本
                                         }
                                     }
                                     std::this_thread::sleep_for(std::chrono::milliseconds(30));
