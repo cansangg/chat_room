@@ -29,7 +29,7 @@ static const std::string kNullSentinel = "__NULL__";
 
 // ==============================================================================
 // 全局看门狗锁表：记录当前存活的分布式锁 (room_lock_key -> {token, ttl_ms})
-// 后台看门狗线程持有独立 RedisClient 连接，每 3 秒统一用 Lua 续期到 10 秒
+// 后台看门狗线程持有独立 RedisClient 连接（连 redis_core），每 3 秒统一用 Lua 续期到 10 秒，防持锁进程挂掉导致永久死锁 (相比不设锁ttl)
 // ==============================================================================
 static std::mutex g_locks_mtx;
 static std::unordered_map<std::string, std::pair<std::string, int>> g_active_locks;
@@ -40,7 +40,7 @@ struct RedisLockGuard {
     std::string key;
     std::string token;
     int ttl_ms;
-    bool locked = false;
+    bool locked = false; // 构造函数里抢锁，locked变量判断是否抢到
 
     RedisLockGuard(RedisClient& r, std::string k, int ttl = kLockTtlMs)
         : redis(r), key(std::move(k)), token(makeLockToken()), ttl_ms(ttl) {
@@ -97,8 +97,9 @@ void process(const std::function<void()>& f, MysqlClient& db) {
 
 // ==============================================================================
 // 拉取历史消息：内建 防穿透 + 防击穿(分布式互斥锁+看门狗) + 防雪崩(随机TTL)
+// redis_cache 存聊天记录缓存（allkeys-lru），redis_core 存分布式锁（noeviction，简化认为内存不会爆）
 // ==============================================================================
-static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redis) {
+static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redis_cache, RedisClient& redis_core) {
     // 1. 防穿透第一关：非法 room_id 直接拦截
     if (room_id <= 0) return json::array();
 
@@ -108,7 +109,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
     auto readCache = [&](json& out) -> bool {
         std::string cached;
-        try { cached = redis.get(room_info_key); } catch (...) { return false; }
+        try { cached = redis_cache.get(room_info_key); } catch (...) { return false; }
         if (cached.empty()) return false;
         if (cached == kNullSentinel) {
             out = json::array(); // 命中空值哨兵，防穿透
@@ -123,7 +124,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
     // 2. 防击穿：Redis 分布式互斥锁（TTL 10s + 看门狗 3s 续期）+ Double-Check + 退避重试
     for (int attempt = 0; attempt < 6; ++attempt) {
-        RedisLockGuard lock(redis, room_lock_key, kLockTtlMs);
+        RedisLockGuard lock(redis_core, room_lock_key, kLockTtlMs);
         if (lock.locked) {
             if (readCache(messages)) return messages;
 
@@ -142,15 +143,14 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
             if (!room_exists) {
                 // 防穿透第二关：房间不存在，回写短 TTL 空值哨兵（30~50s）
-                try { redis.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
+                try { redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
                 return json::array();
             } else {
                 // 3. 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
-                try { redis.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
+                try { redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
                 return messages;
             }
         }
-        //
         std::this_thread::sleep_for(std::chrono::milliseconds(30));
         if (readCache(messages)) return messages;
     }
@@ -202,13 +202,18 @@ int main() {
         try {
             const char* db_host = std::getenv("DB_HOST") ? std::getenv("DB_HOST") : "127.0.0.1";
             const char* db_pass = std::getenv("DB_PASS") ? std::getenv("DB_PASS") : "Ltm66666@";
-            const char* redis_host = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
+            const char* fallback_redis = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
+            const char* redis_cache_host = std::getenv("REDIS_CACHE_HOST") ? std::getenv("REDIS_CACHE_HOST") : fallback_redis;
+            const char* redis_core_host = std::getenv("REDIS_CORE_HOST") ? std::getenv("REDIS_CORE_HOST") : fallback_redis;
 
             MysqlClient db;
             db.connect(db_host, "root", db_pass, "chat_db");
 
-            RedisClient redis;
-            redis.connect(redis_host, 6379);
+            RedisClient redis_cache; // 纯缓存实例（allkeys-lru）：聊天记录缓存
+            redis_cache.connect(redis_cache_host, 6379);
+
+            RedisClient redis_core;  // 核心状态实例（noeviction）：分布式锁 + 红包库存
+            redis_core.connect(redis_core_host, 6379);
 
             // 自动建表 + 初始化默认「公共大厅」群（room_id = 1）
             try {
@@ -363,7 +368,7 @@ int main() {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
                             int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            j_res["data"]["messages"] = pullHistoryWithGuard(room_id, db, redis);
+                            j_res["data"]["messages"] = pullHistoryWithGuard(room_id, db, redis_cache, redis_core);
                         }
                         // ==================== 5. 发送消息 ====================
                         else if (cur_action == "send_msg") {
@@ -397,7 +402,7 @@ int main() {
                                 }
                             }, db);
 
-                            try { redis.del("room_history_" + std::to_string(room_id)); } catch (...) {}
+                            try { redis_cache.del("room_history_" + std::to_string(room_id)); } catch (...) {}
 
                             if (!target_users.empty()) {
                                 Result broadcast_res;
@@ -505,7 +510,7 @@ int main() {
 
                             j_res["data"] = {{"room_id", room_id}, {"packets", pkt_list}};
                         }
-                        // ==================== 8. 发频道限量红包 () ====================
+                        // ==================== 8. 发频道限量红包 (redis库存) ====================
                         else if (cur_action == "create_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
@@ -548,11 +553,11 @@ int main() {
                                 }
                             }, db);
 
-                            // 初始化 Redis 库存（带随机抖动 TTL 防雪崩）
+                            // 初始化 Redis 库存到 redis_core（禁止淘汰）
                             std::string stock_key = "pkt:stock:" + std::to_string(packet_id);
                             std::string users_key = "pkt:users:" + std::to_string(packet_id);
-                            redis.set(stock_key, std::to_string(total_count), 86400 + randomInt(0, 600));
-                            redis.del(users_key);
+                            redis_core.set(stock_key, std::to_string(total_count), 86400 + randomInt(0, 600));
+                            redis_core.del(users_key);
 
                             json packet_obj = {
                                 {"packet_id", packet_id},
@@ -582,7 +587,7 @@ int main() {
                                 result_queue.push(broadcast_res);
                             }
                         }
-                        // ==================== 9. 抢红包（防超卖核心：Redis Lua 原子扣减 + MySQL 落库） ====================
+                        // ==================== 9. 抢红包（redis_core Lua 原子扣减 + 缓存缺失时重建） ====================
                         else if (cur_action == "grab_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
@@ -594,23 +599,85 @@ int main() {
                             std::string users_key = "pkt:users:" + std::to_string(packet_id);
                             std::string uid_str = std::to_string(task.user);
 
-                            // 直接执行 redis Lua 脚本：一人一单 + 判库存 + DECR + SADD
+                            // 执行 Redis Lua 脚本：重复抢(-2) + 缓存缺失(-3) + 真抢光(-1) + 原子 DECR + SADD
                             static const std::string kGrabLua =
                                 "if redis.call('SISMEMBER', KEYS[2], ARGV[1]) == 1 then return -2 end "
-                                "local stock = tonumber(redis.call('GET', KEYS[1])) "
+                                "local raw = redis.call('GET', KEYS[1]) "
+                                "if not raw then return -3 end "
+                                "local stock = tonumber(raw) "
                                 "if not stock or stock <= 0 then return -1 end "
                                 "local left = redis.call('DECR', KEYS[1]) "
                                 "redis.call('SADD', KEYS[2], ARGV[1]) "
                                 "redis.call('EXPIRE', KEYS[2], tonumber(ARGV[2])) "
                                 "return left";
 
-                            long long left = redis.evalInt(kGrabLua, {stock_key, users_key}, {uid_str, "86400"});
+                            // MySQL 落库失败时的原子补偿脚本：移除已抢用户并把库存加回 1
+                            static const std::string kRollbackLua =
+                                "if redis.call('SREM', KEYS[2], ARGV[1]) == 1 then "
+                                "  return redis.call('INCR', KEYS[1]) "
+                                "end "
+                                "return 0";
 
-                            if (left == -2) {
+                            long long left = redis_core.evalInt(kGrabLua, {stock_key, users_key}, {uid_str, "86400"});
+
+                            // 缓存缺失(-3)：加分布式锁从 MySQL 回源重建库存与已抢集合，再重跑一次 Lua
+                            if (left == -3) {
+                                std::string pkt_rebuild_lock = "lock:pkt_rebuild:" + std::to_string(packet_id);
+                                for (int attempt = 0; attempt < 5; ++attempt) {
+                                    RedisLockGuard lock(redis_core, pkt_rebuild_lock, kLockTtlMs);
+                                    if (lock.locked) {
+                                        if (redis_core.get(stock_key).empty()) {
+                                            bool packet_exists = false;
+                                            int db_remain = 0;
+                                            std::vector<std::string> grabbed_uids;
+
+                                            process([&]() {
+                                                grabbed_uids.clear();
+                                                auto p = db.query(
+                                                    "SELECT remain_count FROM red_packets WHERE packet_id = ?",
+                                                    {std::to_string(packet_id)});
+                                                if (!p.empty()) {
+                                                    packet_exists = true;
+                                                    db_remain = std::stoi(p[0].at("remain_count"));
+                                                    auto recs = db.query(
+                                                        "SELECT user_id FROM red_packet_records WHERE packet_id = ?",
+                                                        {std::to_string(packet_id)});
+                                                    for (const auto& r : recs) grabbed_uids.push_back(r.at("user_id"));
+                                                }
+                                            }, db);
+
+                                            if (packet_exists) {
+                                                int ttl = 86400 + randomInt(0, 600);
+                                                redis_core.del(users_key);
+                                                if (!grabbed_uids.empty()) {
+                                                    for (const auto& u : grabbed_uids) redis_core.sadd(users_key, u);
+                                                    redis_core.evalInt(
+                                                        "return redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))",
+                                                        {users_key}, {std::to_string(ttl)});
+                                                }
+                                                redis_core.set(stock_key, std::to_string(db_remain), ttl);
+                                            } 
+                                            break;
+                                        } else {
+                                            break;
+                                        }
+                                    }
+                                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                                    if (!redis_core.get(stock_key).empty()) break;
+                                }
+                                // 现在可能缓存建好，也可能5次重试失败还没建缓存,也可能红包id不存在没建缓存
+                                left = redis_core.evalInt(kGrabLua, {stock_key, users_key}, {uid_str, "86400"});
+                            }
+
+                            if (left == -3) {
+                                j_res["status"] = "fail";
+                                j_res["message"] = "红包不存在或系统繁忙，请稍后重试";
+                                j_res["data"] = {{"packet_id", packet_id}, {"code", "RETRY"}};
+                            } else if (left == -2) {
                                 j_res["status"] = "fail";
                                 j_res["message"] = "你已经抢过该红包";
                                 j_res["data"] = {{"packet_id", packet_id}, {"code", "ALREADY_GRABBED"}};
-                            } else if (left < 0) {
+                            } else if (left == -1) {
                                 j_res["status"] = "fail";
                                 j_res["message"] = "手慢了，红包已抢完";
                                 j_res["data"] = {{"packet_id", packet_id}, {"code", "SOLD_OUT"}, {"remain_count", 0}};
@@ -620,37 +687,42 @@ int main() {
                                 std::string grabber_name;
                                 std::vector<int> target_users;
 
-                                process([&]() {
-                                    target_users.clear();
-                                    auto p_rows = db.query(
-                                        "SELECT room_id, amount_each FROM red_packets WHERE packet_id = ?",
-                                        {std::to_string(packet_id)});
-                                    actual_room_id = std::stoi(p_rows[0].at("room_id"));
-                                    amount_each = std::stoi(p_rows[0].at("amount_each"));
+                                try {
+                                    process([&]() {
+                                        target_users.clear();
+                                        auto p_rows = db.query(
+                                            "SELECT room_id, amount_each FROM red_packets WHERE packet_id = ?",
+                                            {std::to_string(packet_id)});
+                                        actual_room_id = std::stoi(p_rows[0].at("room_id"));
+                                        amount_each = std::stoi(p_rows[0].at("amount_each"));
 
-                                    db.execute(
-                                        "UPDATE red_packets SET remain_count = remain_count - 1 "
-                                        "WHERE packet_id = ? AND remain_count > 0",
-                                        {std::to_string(packet_id)});
+                                        db.execute(
+                                            "UPDATE red_packets SET remain_count = remain_count - 1 "
+                                            "WHERE packet_id = ? AND remain_count > 0",
+                                            {std::to_string(packet_id)});
 
-                                    auto u_rows = db.query(
-                                        "SELECT user_name FROM users WHERE user_id = ?", {uid_str});
-                                    grabber_name = u_rows[0].at("user_name");
+                                        auto u_rows = db.query(
+                                            "SELECT user_name FROM users WHERE user_id = ?", {uid_str});
+                                        grabber_name = u_rows[0].at("user_name");
 
-                                    db.execute(
-                                        "INSERT INTO red_packet_records (packet_id, user_id, user_name, amount) "
-                                        "VALUES (?, ?, ?, ?)",
-                                        {std::to_string(packet_id), uid_str, grabber_name,
-                                         std::to_string(amount_each)});
+                                        db.execute(
+                                            "INSERT INTO red_packet_records (packet_id, user_id, user_name, amount) "
+                                            "VALUES (?, ?, ?, ?)",
+                                            {std::to_string(packet_id), uid_str, grabber_name,
+                                             std::to_string(amount_each)});
 
-                                    auto members = db.query(
-                                        "SELECT user_id FROM room_members WHERE room_id = ?",
-                                        {std::to_string(actual_room_id)});
-                                    for (const auto& m : members) {
-                                        int uid = std::stoi(m.at("user_id"));
-                                        if (uid != task.user) target_users.push_back(uid);
-                                    }
-                                }, db);
+                                        auto members = db.query(
+                                            "SELECT user_id FROM room_members WHERE room_id = ?",
+                                            {std::to_string(actual_room_id)});
+                                        for (const auto& m : members) {
+                                            int uid = std::stoi(m.at("user_id"));
+                                            if (uid != task.user) target_users.push_back(uid);
+                                        }
+                                    }, db);
+                                } catch (...) {
+                                    try { redis_core.evalInt(kRollbackLua, {stock_key, users_key}, {uid_str}); } catch (...) {}
+                                    throw;
+                                }
 
                                 j_res["message"] = "抢到 ¥" + std::to_string(amount_each) + " 红包！";
                                 j_res["data"] = {
@@ -707,7 +779,7 @@ int main() {
         }
     }).detach();
 
-    // 分布式锁看门狗（Watchdog）后台线程：独立 Redis 连接，每 3s 扫描活跃锁并 Lua 续期回 10s
+    // 分布式锁看门狗（Watchdog）后台线程：独立连接 redis_core，每 3s 扫描活跃锁并 Lua 续期回 10s
     std::thread([]() -> void {
         static const std::string kRenewLua =
             "if redis.call('GET', KEYS[1]) == ARGV[1] then "
@@ -716,9 +788,10 @@ int main() {
             "  return 0 "
             "end";
 
-        const char* redis_host = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
+        const char* fallback_redis = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
+        const char* redis_core_host = std::getenv("REDIS_CORE_HOST") ? std::getenv("REDIS_CORE_HOST") : fallback_redis;
         RedisClient watchdog_redis;
-        try { watchdog_redis.connect(redis_host, 6379); } catch (...) {}
+        try { watchdog_redis.connect(redis_core_host, 6379); } catch (...) {}
 
         while (true) {
             std::this_thread::sleep_for(std::chrono::milliseconds(kWatchdogIntervalMs));

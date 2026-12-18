@@ -13,9 +13,15 @@ services:
       timeout: 3s
       retries: 15
 
-  redis:
+  redis_cache:
     image: redis:7
-    container_name: chat_redis
+    container_name: chat_redis_cache
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+
+  redis_core:
+    image: redis:7
+    container_name: chat_redis_core
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
 
   chat_server:
     build: .                                # 用当前目录的 Dockerfile 构建镜像
@@ -25,11 +31,14 @@ services:
     environment:
       DB_HOST: "mysql"                      # Docker 内置 DNS 自动把 mysql 解析为容器 IP
       DB_PASS: "Ltm66666@"
-      REDIS_HOST: "redis"                   # 自动解析为 redis 容器 IP
+      REDIS_CACHE_HOST: "redis_cache"       # 纯缓存实例（聊天记录，LRU 淘汰）
+      REDIS_CORE_HOST: "redis_core"         # 核心状态实例（分布式锁 + 红包库存，禁止淘汰）
     depends_on:
       mysql:
         condition: service_healthy          # 等 MySQL 彻底就绪后再启动 chat_server
-      redis:
+      redis_cache:
+        condition: service_started
+      redis_core:
         condition: service_started
 
 volumes:
