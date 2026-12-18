@@ -14,7 +14,7 @@ WORKDIR /app
 COPY . .
 
 # 4. 在容器内编译生成 Linux 可执行文件 server.exe
-RUN g++ server.cpp -std=c++23 -O2 -pthread -lmysqlclient -lhiredis -o server.exe
+RUN g++ src/server.cpp -std=c++23 -O2 -Iinclude -Ithird_party -pthread -lmysqlclient -lhiredis -o server.exe
 
 # 5. 声明端口（仅作说明），并指定容器启动后自动运行的命令
 EXPOSE 8080

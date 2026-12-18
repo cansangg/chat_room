@@ -1,0 +1,1 @@
+g++ src/server.cpp -std=c++23 -Iinclude -Ithird_party -pthread -lmysqlclient -lhiredis -o server.exe && ./server.exe

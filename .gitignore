@@ -1,0 +1,12 @@
+﻿# 编译产物
+server.exe
+server
+*.o
+*.obj
+*.out
+*.exe
+
+# 编辑器 / 系统文件
+.vscode/
+.idea/
+.DS_Store
