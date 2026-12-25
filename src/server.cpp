@@ -107,8 +107,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
     std::string room_lock_key = "lock:room_history:" + room_id_str;
 
     auto readCache = [&](json& out) -> bool {
-        std::string cached;
-        try { cached = redis_cache.get(room_info_key); } catch (...) { return false; }
+        std::string cached = redis_cache.get(room_info_key);
         if (cached.empty()) return false;
         if (cached == kNullSentinel) {
             out = json::array(); 
@@ -142,11 +141,11 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
 
             if (!room_exists) {
                 // 防穿透：房间不存在，回写短 TTL 空值哨兵（30~50s）
-                try { redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
+                redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20));
                 return json::array();
             } else {
                 // 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
-                try { redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
+                redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60));
                 return messages;
             }
         }
