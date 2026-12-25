@@ -100,7 +100,6 @@ void process(const std::function<void()>& f, MysqlClient& db) {
 // redis_cache 存聊天记录缓存（allkeys-lru），redis_core 存分布式锁（noeviction，简化认为内存不会爆）
 // ==============================================================================
 static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redis_cache, RedisClient& redis_core) {
-    // 1. 防穿透第一关：非法 room_id 直接拦截
     if (room_id <= 0) return json::array();
 
     std::string room_id_str = std::to_string(room_id);
@@ -112,7 +111,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
         try { cached = redis_cache.get(room_info_key); } catch (...) { return false; }
         if (cached.empty()) return false;
         if (cached == kNullSentinel) {
-            out = json::array(); // 命中空值哨兵，防穿透
+            out = json::array(); 
             return true;
         }
         out = json::parse(cached);
@@ -142,11 +141,11 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
             }, db);
 
             if (!room_exists) {
-                // 防穿透第二关：房间不存在，回写短 TTL 空值哨兵（30~50s）
+                // 防穿透：房间不存在，回写短 TTL 空值哨兵（30~50s）
                 try { redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
                 return json::array();
             } else {
-                // 3. 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
+                // 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
                 try { redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
                 return messages;
             }
