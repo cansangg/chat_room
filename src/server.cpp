@@ -140,10 +140,10 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
             }, db);
 
             if (!exists) {
-                redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20));
+                try { redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20)); } catch (...) {}
                 return json::array();
             } else {
-                redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60));
+                try { redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60)); } catch (...) {}
                 return messages;
             }
         }
