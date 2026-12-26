@@ -189,6 +189,15 @@
         .icon-btn svg { width: 16px; height: 16px; }
         .icon-btn.tiny { width: 26px; height: 26px; border-radius: 8px; border-color: var(--line); background: #fffdfa; }
         .icon-btn.ghost:hover { background: rgba(192, 86, 75, .1); color: var(--danger); }
+        .logout-btn {
+            flex: none; display: inline-flex; align-items: center; gap: 5px;
+            padding: 7px 11px; border-radius: 10px;
+            border: 1px solid rgba(192, 86, 75, .24); background: #fff6f4;
+            color: var(--danger); font-family: inherit; font-size: 12px; font-weight: 650;
+            cursor: pointer; transition: .18s;
+        }
+        .logout-btn:hover { background: rgba(192, 86, 75, .14); border-color: rgba(192, 86, 75, .45); }
+        .logout-btn svg { width: 15px; height: 15px; }
 
         .side-section { display: flex; align-items: center; justify-content: space-between; padding: 4px 18px 6px; }
         .section-label { font-size: 10.5px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: #a99b8d; }
@@ -288,7 +297,17 @@
         .ext-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
         .ext-card-title { font-size: 12.4px; font-weight: 700; color: var(--ink); }
 
-        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+        .field-group { display: flex; flex-direction: column; gap: 4px; }
+        .field-label { font-size: 11px; font-weight: 650; color: var(--muted); padding-left: 2px; }
+        .input-with-unit { position: relative; display: flex; align-items: center; }
+        .input-with-unit .ext-input { margin-bottom: 0; padding-right: 26px; }
+        .input-with-unit .ext-input.has-prefix { padding-left: 24px; padding-right: 10px; }
+        .input-unit {
+            position: absolute; right: 9px; font-size: 11.5px; font-weight: 650;
+            color: #9b8d80; pointer-events: none; user-select: none;
+        }
+        .input-unit.prefix { right: auto; left: 9px; color: var(--accent-2); }
         .packet-list { display: flex; flex-direction: column; gap: 9px; }
         .packet-card {
             padding: 11px 12px; border-radius: 14px;
@@ -424,16 +443,14 @@
                     <span class="me-name" id="my-name"></span>
                     <span class="me-status"><i></i>在线</span>
                 </div>
-                <button class="icon-btn ghost" title="登出" onclick="logout()">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h9"/></svg>
+                <button class="logout-btn" title="退出登录" onclick="logout()">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4"/><path d="M6 12h9"/></svg>
+                    <span>退出</span>
                 </button>
             </div>
 
             <div class="side-section">
                 <span class="section-label">频道</span>
-                <button class="icon-btn tiny" title="刷新频道" onclick="getRooms()">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 1 0-.7 4.5"/><path d="M20 5v6h-6"/></svg>
-                </button>
             </div>
 
             <ul id="room-list"></ul>
@@ -456,11 +473,7 @@
                         <p id="room-subtitle">从左侧开始一段对话</p>
                     </div>
                 </div>
-                <div class="header-actions">
-                    <button class="icon-btn" title="刷新频道" onclick="getRooms()">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11.5a8 8 0 1 0-.7 4.5"/><path d="M20 5v6h-6"/></svg>
-                    </button>
-                </div>
+
             </header>
 
             <div id="messages" class="empty-state">
@@ -496,8 +509,20 @@
                 </div>
                 <input class="ext-input" type="text" id="pkt-title" placeholder="红包标题" value="频道限时福利红包">
                 <div class="form-row">
-                    <input class="ext-input" type="number" id="pkt-count" min="1" max="1000" value="3" placeholder="份数">
-                    <input class="ext-input" type="number" id="pkt-amount" min="1" max="10000" value="50" placeholder="单份金额">
+                    <label class="field-group" for="pkt-count">
+                        <span class="field-label">红包份数</span>
+                        <div class="input-with-unit">
+                            <input class="ext-input" type="number" id="pkt-count" min="1" max="1000" value="3" placeholder="份数">
+                            <span class="input-unit">份</span>
+                        </div>
+                    </label>
+                    <label class="field-group" for="pkt-amount">
+                        <span class="field-label">单份金额</span>
+                        <div class="input-with-unit">
+                            <span class="input-unit prefix">¥</span>
+                            <input class="ext-input has-prefix" type="number" id="pkt-amount" min="1" max="10000" value="50" placeholder="金额">
+                        </div>
+                    </label>
                 </div>
                 <button class="btn-secondary" onclick="createPacket()">发放限量红包</button>
             </div>
