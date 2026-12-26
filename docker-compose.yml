@@ -18,9 +18,9 @@ services:
     container_name: chat_redis_cache
     command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
 
-  redis_core:
+  redis_lock:
     image: redis:7
-    container_name: chat_redis_core
+    container_name: chat_redis_lock
     command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
 
   chat_server:
@@ -32,13 +32,13 @@ services:
       DB_HOST: "mysql"                      # Docker 内置 DNS 自动把 mysql 解析为容器 IP
       DB_PASS: "Ltm66666@"
       REDIS_CACHE_HOST: "redis_cache"       # 纯缓存实例（聊天记录，LRU 淘汰）
-      REDIS_CORE_HOST: "redis_core"         # 核心状态实例（分布式锁 + 红包库存，禁止淘汰）
+      REDIS_LOCK_HOST: "redis_lock"         # 核心状态实例（分布式锁 + 红包库存，禁止淘汰）
     depends_on:
       mysql:
         condition: service_healthy          # 等 MySQL 彻底就绪后再启动 chat_server
       redis_cache:
         condition: service_started
-      redis_core:
+      redis_lock:
         condition: service_started
 
 volumes:

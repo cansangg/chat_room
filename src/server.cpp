@@ -29,7 +29,7 @@ static const std::string kNullSentinel = "__NULL__";
 
 // ==============================================================================
 // 全局看门狗锁表：记录当前存活的分布式锁 (room_lock_key -> {token, ttl_ms})
-// 后台看门狗线程持有独立 RedisClient 连接（连 redis_core），每 3 秒统一用 Lua 续期到 10 秒，防持锁进程挂掉导致永久死锁 (相比不设锁ttl)
+// 后台看门狗线程持有独立 RedisClient 连接（连 redis_lock），每 3 秒统一用 Lua 续期到 10 秒，防持锁进程挂掉导致永久死锁 (相比不设锁ttl)
 // ==============================================================================
 static std::mutex g_locks_mtx;
 static std::unordered_map<std::string, std::pair<std::string, int>> g_active_locks;
@@ -97,18 +97,19 @@ void process(const std::function<void()>& f, MysqlClient& db) {
 
 // ==============================================================================
 // 拉取历史消息：内建 防穿透 + 防击穿(分布式互斥锁+看门狗) + 防雪崩(随机TTL)
-// redis_cache 存聊天记录缓存（allkeys-lru），redis_core 存分布式锁（noeviction，简化认为内存不会爆）
+// redis_cache 存聊天记录缓存（allkeys-lru），redis_lock 存分布式锁（noeviction，简化认为内存不会爆）
 // ==============================================================================
-static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redis_cache, RedisClient& redis_core) {
+static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redis_cache, RedisClient& redis_lock) {
     if (room_id <= 0) return json::array();
 
     std::string room_id_str = std::to_string(room_id);
     std::string room_info_key = "room_history_" + room_id_str;
     std::string room_lock_key = "lock:room_history:" + room_id_str;
 
-    auto readCache = [&](json& out) -> bool {
-        std::string cached = redis_cache.get(room_info_key);
-        if (cached.empty()) return false;
+    auto readCache = [&](json& out) -> bool { // bool为false表示键不存在(或redis降级导致返回失败)
+        std::string cached;
+        try { cached = redis_cache.get(room_info_key); } catch (...) {}
+        if (cached.empty()) return false; // 应用层不存空串redis键值，这样empty()就表示键不存在
         if (cached == kNullSentinel) {
             out = json::array(); 
             return true;
@@ -118,19 +119,18 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
     };
 
     json messages = json::array();
-    if (readCache(messages)) return messages;
 
-    // 2. 防击穿：Redis 分布式互斥锁（TTL 10s + 看门狗 3s 续期）+ Double-Check + 退避重试
-    for (int attempt = 0; attempt < 6; ++attempt) {
-        RedisLockGuard lock(redis_core, room_lock_key, kLockTtlMs);
+    for (int attempt = 0; attempt < 1 + 1 + 4 + 5 - 1 - 4; ++attempt, std::this_thread::sleep_for(std::chrono::milliseconds(30))) {
+        if (readCache(messages)) return messages;  //读到缓存
+        RedisLockGuard lock(redis_lock, room_lock_key, kLockTtlMs);
         if (lock.locked) {
-            if (readCache(messages)) return messages;
+            if (readCache(messages)) return messages; //二次读缓存
 
-            bool room_exists = false;
+            bool exists = false;
             process([&]() {
                 auto r = db.query("SELECT room_id FROM rooms WHERE room_id = ?", {room_id_str});
                 if (!r.empty()) {
-                    room_exists = true;
+                    exists = true;
                     std::string sql =
                         "SELECT u.user_name AS sender_name, m.content "
                         "FROM messages m JOIN users u ON m.message_userid = u.user_id "
@@ -139,18 +139,14 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
                 }
             }, db);
 
-            if (!room_exists) {
-                // 防穿透：房间不存在，回写短 TTL 空值哨兵（30~50s）
+            if (!exists) {
                 redis_cache.set(room_info_key, kNullSentinel, 30 + randomInt(0, 20));
                 return json::array();
             } else {
-                // 防雪崩：基础 TTL 60s + 随机抖动 0~60s，错开集中过期
                 redis_cache.set(room_info_key, messages.dump(), 60 + randomInt(0, 60));
                 return messages;
             }
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(30));
-        if (readCache(messages)) return messages;
     }
 
     process([&]() {
@@ -160,6 +156,7 @@ static json pullHistoryWithGuard(int room_id, MysqlClient& db, RedisClient& redi
             "WHERE m.message_roomid = ? ORDER BY m.message_id DESC LIMIT 50";
         messages = db.query(sql, {room_id_str});
     }, db);
+
     return messages;
 }
 
@@ -202,7 +199,7 @@ int main() {
             const char* db_pass = std::getenv("DB_PASS") ? std::getenv("DB_PASS") : "Ltm66666@";
             const char* fallback_redis = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
             const char* redis_cache_host = std::getenv("REDIS_CACHE_HOST") ? std::getenv("REDIS_CACHE_HOST") : fallback_redis;
-            const char* redis_core_host = std::getenv("REDIS_CORE_HOST") ? std::getenv("REDIS_CORE_HOST") : fallback_redis;
+            const char* redis_lock_host = std::getenv("REDIS_LOCK_HOST") ? std::getenv("REDIS_LOCK_HOST") : fallback_redis;
 
             MysqlClient db;
             db.connect(db_host, "root", db_pass, "chat_db");
@@ -210,8 +207,8 @@ int main() {
             RedisClient redis_cache; // 纯缓存实例（allkeys-lru）：聊天记录缓存
             redis_cache.connect(redis_cache_host, 6379);
 
-            RedisClient redis_core;  // 核心状态实例（noeviction）：分布式锁 + 红包库存
-            redis_core.connect(redis_core_host, 6379);
+            RedisClient redis_lock;  // 核心状态实例（noeviction）：分布式锁 + 红包库存
+            redis_lock.connect(redis_lock_host, 6379);
 
             // 自动建表 + 初始化默认「公共大厅」群（room_id = 1）
             try {
@@ -366,7 +363,7 @@ int main() {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
                             int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            j_res["data"]["messages"] = pullHistoryWithGuard(room_id, db, redis_cache, redis_core);
+                            j_res["data"]["messages"] = pullHistoryWithGuard(room_id, db, redis_cache, redis_lock);
                         }
                         // ==================== 5. 发送消息 ====================
                         else if (cur_action == "send_msg") {
@@ -551,11 +548,11 @@ int main() {
                                 }
                             }, db);
 
-                            // 初始化 Redis 库存到 redis_core（禁止淘汰）
+                            // 初始化 Redis 库存到 redis_lock（禁止淘汰）
                             std::string stock_key = "pkt:stock:" + std::to_string(packet_id);
-                            std::string users_key = "pkt:users:" + std::to_string(packet_id);
-                            redis_core.set(stock_key, std::to_string(total_count), 86400 + randomInt(0, 600));
-                            redis_core.del(users_key);
+                            std::string stock_grabber_key = "pkt:users:" + std::to_string(packet_id);
+                            redis_lock.set(stock_key, std::to_string(total_count), 86400 + randomInt(0, 600));
+                            redis_lock.del(stock_grabber_key);
 
                             json packet_obj = {
                                 {"packet_id", packet_id},
@@ -585,7 +582,7 @@ int main() {
                                 result_queue.push(broadcast_res);
                             }
                         }
-                        // ==================== 9. 抢红包（redis_core Lua 原子扣减 + 缓存缺失时重建） ====================
+                        // ==================== 9. 抢红包（redis_lock Lua 原子扣减 + 缓存缺失时重建） ====================
                         else if (cur_action == "grab_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
 
@@ -594,7 +591,7 @@ int main() {
                             if (packet_id <= 0) throw std::runtime_error("非法的红包 ID");
 
                             std::string stock_key = "pkt:stock:" + std::to_string(packet_id);
-                            std::string users_key = "pkt:users:" + std::to_string(packet_id);
+                            std::string stock_grabber_key = "pkt:users:" + std::to_string(packet_id);
                             std::string uid_str = std::to_string(task.user);
 
                             // 执行 Redis Lua 脚本：重复抢(-2) + 缓存缺失(-3) + 真抢光(-1) + 原子 DECR + SADD
@@ -616,62 +613,58 @@ int main() {
                                 "end "
                                 "return 0";
 
-                            long long left = redis_core.evalInt(kGrabLua, {stock_key, users_key}, {uid_str, "86400"});
 
-                            // 缓存缺失(-3)：加分布式锁从 MySQL 回源重建库存与已抢集合，再重跑一次 Lua
-                            if (left == -3) {
-                                std::string pkt_rebuild_lock = "lock:pkt_rebuild:" + std::to_string(packet_id);
-                                for (int attempt = 0; attempt < 5; ++attempt) {
-                                    RedisLockGuard lock(redis_core, pkt_rebuild_lock, kLockTtlMs);
-                                    if (lock.locked) {
-                                        if (redis_core.get(stock_key).empty()) {
-                                            bool packet_exists = false;
-                                            int db_remain = 0;
-                                            std::vector<std::string> grabbed_uids;
+                            long long left;
+                            std::string pkt_rebuild_lock = "lock:pkt_rebuild:" + std::to_string(packet_id);
 
-                                            process([&]() {
-                                                grabbed_uids.clear();
-                                                auto p = db.query(
-                                                    "SELECT remain_count FROM red_packets WHERE packet_id = ?",
-                                                    {std::to_string(packet_id)});
-                                                if (!p.empty()) {
-                                                    packet_exists = true;
-                                                    db_remain = std::stoi(p[0].at("remain_count"));
-                                                    auto recs = db.query(
-                                                        "SELECT user_id FROM red_packet_records WHERE packet_id = ?",
-                                                        {std::to_string(packet_id)});
-                                                    for (const auto& r : recs) grabbed_uids.push_back(r.at("user_id"));
-                                                }
-                                            }, db);
+                            for (int attempt = 0; attempt < 1 + 1 + 4 - 5 + 1 + 4; ++attempt, std::this_thread::sleep_for(std::chrono::milliseconds(30))) {
+                                if ((left = redis_lock.execLua(kGrabLua, {stock_key, stock_grabber_key}, {uid_str, "86400"})) != -3) break;
+                                
+                                RedisLockGuard lock(redis_lock, pkt_rebuild_lock, kLockTtlMs);
+                                if (lock.locked) {
+                                    if ((left = redis_lock.execLua(kGrabLua, {stock_key, stock_grabber_key}, {uid_str, "86400"})) != -3) break;
 
-                                            if (packet_exists) {
-                                                int ttl = 86400 + randomInt(0, 600);
-                                                redis_core.del(users_key);
-                                                if (!grabbed_uids.empty()) {
-                                                    for (const auto& u : grabbed_uids) redis_core.sadd(users_key, u);
-                                                    redis_core.evalInt(
-                                                        "return redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))",
-                                                        {users_key}, {std::to_string(ttl)});
-                                                }
-                                                redis_core.set(stock_key, std::to_string(db_remain), ttl);
-                                                break; // 缓存已建好，退出执行Lua脚本
-                                            } else {
-                                                break; // 红包不存在，不建缓存
-                                            }
-                                        } else {
-                                            break; //缓存已建好，退出执行Lua脚本
+                                    bool exists = false;
+                                    int db_remain = 0;
+                                    std::vector<std::string> grabbed_uids;
+
+                                    process([&]() {
+                                        grabbed_uids.clear();
+                                        auto p = db.query(
+                                            "SELECT remain_count FROM red_packets WHERE packet_id = ?",
+                                            {std::to_string(packet_id)});
+                                        if (!p.empty()) {
+                                            exists = true;
+                                            db_remain = std::stoi(p[0].at("remain_count"));
+                                            auto recs = db.query(
+                                                "SELECT user_id FROM red_packet_records WHERE packet_id = ?",
+                                                {std::to_string(packet_id)});
+                                            for (const auto& r : recs) grabbed_uids.push_back(r.at("user_id"));
                                         }
-                                    }
-                                    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-                                    if (!redis_core.get(stock_key).empty()) break;
-                                }
-                                // 现在可能缓存建好，也可能5次重试失败还没建缓存,也可能红包id不存在没建缓存
-                                left = redis_core.evalInt(kGrabLua, {stock_key, users_key}, {uid_str, "86400"});
-                            }
+                                    }, db);
 
+                                    if (!exists) {
+                                        // left = -3;
+                                        break; 
+                                    } else {
+                                        int ttl = 86400 + randomInt(0, 600);
+                                        redis_lock.set(stock_key, std::to_string(db_remain), ttl);
+                                        for (const auto& u : grabbed_uids) redis_lock.sadd(stock_grabber_key, u);
+                                        redis_lock.execLua(
+                                            "return redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))",
+                                            {stock_grabber_key}, {std::to_string(ttl)});
+
+                                        left = redis_lock.execLua(kGrabLua, {stock_key, stock_grabber_key}, {uid_str, "86400"});
+                                        break; 
+                                    }
+                                }
+                            }
+                            
+                            
+                            // 可认为缓存建好，开始操作麦瑟扣
                             if (left == -3) {
                                 j_res["status"] = "fail";
-                                j_res["message"] = "红包不存在或系统繁忙，请稍后重试";
+                                j_res["message"] = "红包不存在或重试次数耗尽";
                                 j_res["data"] = {{"packet_id", packet_id}, {"code", "RETRY"}};
                             } else if (left == -2) {
                                 j_res["status"] = "fail";
@@ -720,7 +713,7 @@ int main() {
                                         }
                                     }, db);
                                 } catch (...) {
-                                    try { redis_core.evalInt(kRollbackLua, {stock_key, users_key}, {uid_str}); } catch (...) {}
+                                    redis_lock.execLua(kRollbackLua, {stock_key, stock_grabber_key}, {uid_str}); 
                                     throw;
                                 }
 
@@ -779,7 +772,7 @@ int main() {
         }
     }).detach();
 
-    // 分布式锁看门狗（Watchdog）后台线程：独立连接 redis_core，每 3s 扫描活跃锁并 Lua 续期回 10s
+    // 分布式锁看门狗（Watchdog）后台线程：独立连接 redis_lock，每 3s 扫描活跃锁并 Lua 续期回 10s
     std::thread([]() -> void {
         static const std::string kRenewLua =
             "if redis.call('GET', KEYS[1]) == ARGV[1] then "
@@ -789,9 +782,9 @@ int main() {
             "end";
 
         const char* fallback_redis = std::getenv("REDIS_HOST") ? std::getenv("REDIS_HOST") : "127.0.0.1";
-        const char* redis_core_host = std::getenv("REDIS_CORE_HOST") ? std::getenv("REDIS_CORE_HOST") : fallback_redis;
+        const char* redis_lock_host = std::getenv("REDIS_LOCK_HOST") ? std::getenv("REDIS_LOCK_HOST") : fallback_redis;
         RedisClient watchdog_redis;
-        try { watchdog_redis.connect(redis_core_host, 6379); } catch (...) {}
+        try { watchdog_redis.connect(redis_lock_host, 6379); } catch (...) {}
 
         while (true) {
             std::this_thread::sleep_for(std::chrono::milliseconds(kWatchdogIntervalMs));
@@ -805,7 +798,7 @@ int main() {
 
             for (const auto& [room_lock_key, info] : snapshot) {
                 try {
-                    watchdog_redis.evalInt(kRenewLua, {room_lock_key},
+                    watchdog_redis.execLua(kRenewLua, {room_lock_key},
                                            {info.first, std::to_string(info.second)});
                 } catch (...) {}
             }

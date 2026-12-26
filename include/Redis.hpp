@@ -240,11 +240,11 @@ public:
     void unlock(const std::string& lock_key, const std::string& token) {
         static const std::string kUnlockLua =
             "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) else return 0 end";
-        evalInt(kUnlockLua, {lock_key}, {token});
+        execLua(kUnlockLua, {lock_key}, {token});
     }
 
     // 自定义Lua脚本
-    long long evalInt(const std::string& script,
+    long long execLua(const std::string& script,
                       const std::vector<std::string>& keys,
                       const std::vector<std::string>& args) {
         if (context == nullptr || context->err) {
