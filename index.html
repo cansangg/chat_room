@@ -512,7 +512,7 @@
                     <label class="field-group" for="pkt-count">
                         <span class="field-label">红包份数</span>
                         <div class="input-with-unit">
-                            <input class="ext-input" type="number" id="pkt-count" min="1" max="1000" value="3" placeholder="份数">
+                            <input class="ext-input" type="number" id="pkt-count" min="1" max="50" value="3" placeholder="份数">
                             <span class="input-unit">份</span>
                         </div>
                     </label>
@@ -972,6 +972,7 @@
             const total_count = parseInt(document.getElementById("pkt-count").value, 10);
             const amount_each = parseInt(document.getElementById("pkt-amount").value, 10);
             if (!total_count || total_count < 1) return showToast("份数至少为 1", "warn");
+            if (total_count > 50) return showToast("份数不能超过 50", "warn");
             if (!amount_each || amount_each < 1) return showToast("单份金额至少为 1", "warn");
 
             sendWsMsg("create_packet", {

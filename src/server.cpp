@@ -275,11 +275,11 @@ int main() {
             while (true) {
                 Task task = task_queue.get_pop();
 
-                Result res;
-                res.fd = task.fd;
-                res.user = task.user;
-                res.gen = task.gen;
-                res.type = 0;
+                Result result;
+                result.fd = task.fd;
+                result.user = task.user;
+                result.gen = task.gen;
+                result.type = 0;
 
                 std::string cur_action;
                 std::string cur_req_id;
@@ -289,14 +289,14 @@ int main() {
                         std::string accept_key = getWsAcceptKey(task.req);
                         if (accept_key.empty()) throw std::runtime_error("Invalid WebSocket Key");
 
-                        res.res = "HTTP/1.1 101 Switching Protocols\r\n"
+                        result.res = "HTTP/1.1 101 Switching Protocols\r\n"
                                   "Upgrade: websocket\r\n"
                                   "Connection: Upgrade\r\n"
                                   "Sec-WebSocket-Accept: " + accept_key + "\r\n\r\n";
-                        res.type = 3;
+                        result.type = 3;
                     } else if (task.req.find("GET") == 0) {
-                        res.res = http_response;
-                        res.type = 0;
+                        result.res = http_response;
+                        result.type = 0;
                     } else {
                         json j_req = json::parse(task.req);
                         cur_action = j_req.value("action", "");
@@ -313,23 +313,22 @@ int main() {
                         }
                         // ==================== 2. 登录 / 自动注册（自动加入公共大厅） ====================
                         else if (cur_action == "login/register/logout") {
-                            std::string name = j_req["data"]["name"];
-                            std::string pwd = j_req["data"]["password"];
-
                             process([&]() {
+                                std::string name = j_req["data"]["name"];
+                                std::string pwd = j_req["data"]["password"];
                                 auto rows = db.query(
                                     "SELECT user_id, user_password FROM users WHERE user_name = ?", {name});
                                 if (rows.empty()) {
                                     db.execute("INSERT INTO users (user_name, user_password) VALUES (?, ?)",
                                                {name, pwd});
                                     auto new_user = db.query("SELECT LAST_INSERT_ID() AS user_id");
-                                    res.user = std::stoi(new_user[0].at("user_id"));
-                                    res.type = 1;
+                                    result.user = std::stoi(new_user[0].at("user_id"));
+                                    result.type = 1;
                                     j_res["message"] = "注册并登录成功";
                                 } else {
                                     if (rows[0].at("user_password") == pwd) {
-                                        res.user = std::stoi(rows[0].at("user_id"));
-                                        res.type = 1;
+                                        result.user = std::stoi(rows[0].at("user_id"));
+                                        result.type = 1;
                                         j_res["message"] = "登录成功";
                                     } else {
                                         j_res["status"] = "fail";
@@ -338,17 +337,16 @@ int main() {
                                 }
 
                                 // 登录/注册成功即自动加入「公共大厅」群
-                                if (res.type == 1) {
+                                if (result.type == 1) {
                                     db.execute("INSERT IGNORE INTO room_members (room_id, user_id) VALUES (?, ?)",
-                                               {std::to_string(kLobbyRoomId), std::to_string(res.user)});
+                                               {std::to_string(kLobbyRoomId), std::to_string(result.user)});
                                 }
                             }, db);
                         }
                         // ==================== 3. 拉取频道列表（公共大厅置顶） ====================
                         else if (cur_action == "get_rooms") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-
                             process([&]() {
+                                if (task.user == -1) throw std::runtime_error("未登录");
                                 std::string sql =
                                     "SELECT r.room_id AS id, r.room_name AS name FROM rooms r "
                                     "JOIN room_members rm ON r.room_id = rm.room_id "
@@ -361,22 +359,20 @@ int main() {
                         // ==================== 4. 拉取历史消息（防穿透 + 防击穿 + 防雪崩） ====================
                         else if (cur_action == "pull_room_history") {
                             if (task.user == -1) throw std::runtime_error("未登录");
-
                             int room_id = jsonToInt(j_req["data"]["room_id"], -1);
                             j_res["data"]["messages"] = pullHistoryWithGuard(room_id, db, redis_cache, redis_lock);
                         }
                         // ==================== 5. 发送消息 ====================
                         else if (cur_action == "send_msg") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-
-                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
-                            std::string content = j_req["data"]["content"];
-
                             std::vector<int> target_users;
                             std::string sender_name;
 
                             process([&]() {
+                                if (task.user == -1) throw std::runtime_error("未登录");
+                                int room_id = jsonToInt(j_req["data"]["room_id"], -1);
+                                if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
+                                std::string content = j_req["data"]["content"];
+
                                 target_users.clear();
                                 db.execute(
                                     "INSERT INTO messages (message_roomid, message_userid, content) VALUES (?, ?, ?)",
@@ -397,6 +393,7 @@ int main() {
                                 }
                             }, db);
 
+                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
                             try { redis_cache.del("room_history_" + std::to_string(room_id)); } catch (...) {}
 
                             if (!target_users.empty()) {
@@ -412,7 +409,7 @@ int main() {
                                 j_broadcast["data"] = {
                                     {"room_id", room_id},
                                     {"sender_name", sender_name},
-                                    {"content", content}
+                                    {"content", j_req["data"]["content"]}
                                 };
                                 broadcast_res.res = j_broadcast.dump();
                                 result_queue.push(broadcast_res);
@@ -420,19 +417,18 @@ int main() {
                         }
                         // ==================== 6. 创建频道 ====================
                         else if (cur_action == "create_room") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-                            std::string room_name = j_req["data"]["room_name"];
-                            auto members = j_req["data"]["members"].get<std::vector<std::string>>();
-
                             std::vector<int> target_users;
-                            int room_id_int = 0;
 
                             process([&]() {
+                                if (task.user == -1) throw std::runtime_error("未登录");
+                                std::string room_name = j_req["data"]["room_name"];
+                                auto members = j_req["data"]["members"].get<std::vector<std::string>>();
+
                                 target_users.clear();
                                 db.execute("INSERT INTO rooms (room_name) VALUES (?)", {room_name});
                                 auto rows = db.query("SELECT LAST_INSERT_ID() AS id");
                                 std::string room_id_str = rows[0].at("id");
-                                room_id_int = std::stoi(room_id_str);
+                                int room_id_int = std::stoi(room_id_str);
 
                                 for (const auto& m_name : members) {
                                     auto u_rows = db.query(
@@ -461,8 +457,8 @@ int main() {
                                 json j_broadcast;
                                 j_broadcast["action"] = "receive_room";
                                 j_broadcast["data"] = {
-                                    {"room_id", room_id_int},
-                                    {"room_name", room_name}
+                                    {"room_id", j_res["data"]["room_id"]},
+                                    {"room_name", j_req["data"]["room_name"]}
                                 };
                                 broadcast_res.res = j_broadcast.dump();
                                 result_queue.push(broadcast_res);
@@ -471,13 +467,11 @@ int main() {
                         
                         // ==================== 7. 拉取当前频道红包列表 ====================
                         else if (cur_action == "list_packets") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-
-                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
-
-                            json pkt_list = json::array();
                             process([&]() {
+                                if (task.user == -1) throw std::runtime_error("未登录");
+                                int room_id = jsonToInt(j_req["data"]["room_id"], -1);
+                                if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
+
                                 std::string sql =
                                     "SELECT p.packet_id, p.room_id, p.sender_name, p.title, "
                                     "       p.total_count, p.remain_count, p.amount_each, "
@@ -489,6 +483,7 @@ int main() {
                                     "ORDER BY p.packet_id DESC LIMIT 15";
                                 auto rows = db.query(sql, {std::to_string(task.user), std::to_string(room_id)});
 
+                                json pkt_list = json::array();
                                 for (const auto& r : rows) {
                                     pkt_list.push_back({
                                         {"packet_id", std::stoll(r.at("packet_id"))},
@@ -501,34 +496,31 @@ int main() {
                                         {"grabbed", r.at("grabbed") == "1"}
                                     });
                                 }
+                                j_res["data"] = {{"room_id", room_id}, {"packets", pkt_list}};
                             }, db);
-
-                            j_res["data"] = {{"room_id", room_id}, {"packets", pkt_list}};
                         }
                         // ==================== 8. 发频道限量红包 (redis库存) ====================
                         else if (cur_action == "create_packet") {
-                            if (task.user == -1) throw std::runtime_error("未登录");
-
-                            int room_id = jsonToInt(j_req["data"]["room_id"], -1);
-                            std::string title = j_req["data"].value("title", "频道限时福利红包");
-                            int total_count = jsonToInt(j_req["data"]["total_count"], 0);
-                            int amount_each = jsonToInt(j_req["data"]["amount_each"], 0);
-
-                            if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
-                            if (total_count < 1 || total_count > 1000) throw std::runtime_error("红包份数需在 1 ~ 1000 之间");
-                            if (amount_each < 1 || amount_each > 10000) throw std::runtime_error("单份金额需在 1 ~ 10000 之间");
-                            if (title.empty()) title = "频道限时福利红包";
-
-                            long long packet_id = 0;
-                            std::string sender_name;
                             std::vector<int> target_users;
 
                             process([&]() {
+                                if (task.user == -1) throw std::runtime_error("未登录");
+
+                                int room_id = jsonToInt(j_req["data"]["room_id"], -1);
+                                std::string title = j_req["data"].value("title", "频道限时福利红包");
+                                int total_count = jsonToInt(j_req["data"]["total_count"], 0);
+                                int amount_each = jsonToInt(j_req["data"]["amount_each"], 0);
+
+                                if (room_id <= 0) throw std::runtime_error("非法的频道 ID");
+                                if (total_count < 1 || total_count > 1000) throw std::runtime_error("红包份数需在 1 ~ 1000 之间");
+                                if (amount_each < 1 || amount_each > 10000) throw std::runtime_error("单份金额需在 1 ~ 10000 之间");
+                                if (title.empty()) title = "频道限时福利红包";
+
                                 target_users.clear();
                                 auto u_rows = db.query(
                                     "SELECT user_name FROM users WHERE user_id = ?",
                                     {std::to_string(task.user)});
-                                sender_name = u_rows[0].at("user_name");
+                                std::string sender_name = u_rows[0].at("user_name");
 
                                 db.execute(
                                     "INSERT INTO red_packets (room_id, sender_id, sender_name, title, total_count, remain_count, amount_each) "
@@ -537,7 +529,7 @@ int main() {
                                      title, std::to_string(total_count), std::to_string(total_count),
                                      std::to_string(amount_each)});
                                 auto id_rows = db.query("SELECT LAST_INSERT_ID() AS id");
-                                packet_id = std::stoll(id_rows[0].at("id"));
+                                long long packet_id = std::stoll(id_rows[0].at("id"));
 
                                 auto members = db.query(
                                     "SELECT user_id FROM room_members WHERE room_id = ?",
@@ -546,26 +538,28 @@ int main() {
                                     int uid = std::stoi(m.at("user_id"));
                                     if (uid != task.user) target_users.push_back(uid);
                                 }
+
+                                json packet_obj = {
+                                    {"packet_id", packet_id},
+                                    {"room_id", room_id},
+                                    {"sender_name", sender_name},
+                                    {"title", title},
+                                    {"total_count", total_count},
+                                    {"remain_count", total_count},
+                                    {"amount_each", amount_each},
+                                    {"grabbed", false}
+                                };
+                                j_res["message"] = "红包已发出";
+                                j_res["data"]["packet"] = packet_obj;
                             }, db);
 
                             // 初始化 Redis 库存到 redis_lock（禁止淘汰）
+                            long long packet_id = j_res["data"]["packet"]["packet_id"].get<long long>();
+                            int total_count = jsonToInt(j_req["data"]["total_count"], 0);
                             std::string stock_key = "pkt:stock:" + std::to_string(packet_id);
                             std::string stock_grabber_key = "pkt:users:" + std::to_string(packet_id);
                             redis_lock.set(stock_key, std::to_string(total_count), 86400 + randomInt(0, 600));
                             redis_lock.del(stock_grabber_key);
-
-                            json packet_obj = {
-                                {"packet_id", packet_id},
-                                {"room_id", room_id},
-                                {"sender_name", sender_name},
-                                {"title", title},
-                                {"total_count", total_count},
-                                {"remain_count", total_count},
-                                {"amount_each", amount_each},
-                                {"grabbed", false}
-                            };
-                            j_res["message"] = "红包已发出";
-                            j_res["data"]["packet"] = packet_obj;
 
                             if (!target_users.empty()) {
                                 Result broadcast_res;
@@ -577,7 +571,7 @@ int main() {
 
                                 json j_broadcast;
                                 j_broadcast["action"] = "receive_packet";
-                                j_broadcast["data"] = packet_obj;
+                                j_broadcast["data"] = j_res["data"]["packet"];
                                 broadcast_res.res = j_broadcast.dump();
                                 result_queue.push(broadcast_res);
                             }
@@ -585,11 +579,8 @@ int main() {
                         // ==================== 9. 抢红包（redis_lock Lua 原子扣减 + 缓存缺失时重建） ====================
                         else if (cur_action == "grab_packet") {
                             if (task.user == -1) throw std::runtime_error("未登录");
-
                             long long packet_id = jsonToInt64(j_req["data"]["packet_id"], -1);
-                            int room_id = jsonToInt(j_req["data"].value("room_id", json(-1)), -1);
                             if (packet_id <= 0) throw std::runtime_error("非法的红包 ID");
-
                             std::string stock_key = "pkt:stock:" + std::to_string(packet_id);
                             std::string stock_grabber_key = "pkt:users:" + std::to_string(packet_id);
                             std::string uid_str = std::to_string(task.user);
@@ -661,7 +652,6 @@ int main() {
                             }
                             
                             
-                            // 可认为缓存建好，开始操作麦瑟扣
                             if (left == -3) {
                                 j_res["status"] = "fail";
                                 j_res["message"] = "红包不存在或重试次数耗尽";
@@ -674,85 +664,83 @@ int main() {
                                 j_res["status"] = "fail";
                                 j_res["message"] = "手慢了，红包已抢完";
                                 j_res["data"] = {{"packet_id", packet_id}, {"code", "SOLD_OUT"}, {"remain_count", 0}};
-                            } else {
-                                int amount_each = 0;
-                                int actual_room_id = room_id;
-                                std::string grabber_name;
-                                std::vector<int> target_users;
+                            } 
 
-                                try {
-                                    process([&]() {
-                                        target_users.clear();
-                                        auto p_rows = db.query(
-                                            "SELECT room_id, amount_each FROM red_packets WHERE packet_id = ?",
-                                            {std::to_string(packet_id)});
-                                        actual_room_id = std::stoi(p_rows[0].at("room_id"));
-                                        amount_each = std::stoi(p_rows[0].at("amount_each"));
 
-                                        db.execute(
-                                            "UPDATE red_packets SET remain_count = remain_count - 1 "
-                                            "WHERE packet_id = ? AND remain_count > 0",
-                                            {std::to_string(packet_id)});
+                            // 可认为缓存建好，开始操作麦瑟扣
+                            std::vector<int> target_users;
+                            try {
+                                process([&]() {
+                                    target_users.clear();
+                                    auto p_rows = db.query(
+                                        "SELECT room_id, amount_each FROM red_packets WHERE packet_id = ?",
+                                        {std::to_string(packet_id)});
+                                    int actual_room_id = std::stoi(p_rows[0].at("room_id"));
+                                    int amount_each = std::stoi(p_rows[0].at("amount_each"));
 
-                                        auto u_rows = db.query(
-                                            "SELECT user_name FROM users WHERE user_id = ?", {uid_str});
-                                        grabber_name = u_rows[0].at("user_name");
+                                    db.execute(
+                                        "UPDATE red_packets SET remain_count = remain_count - 1 "
+                                        "WHERE packet_id = ? AND remain_count > 0",
+                                        {std::to_string(packet_id)});
 
-                                        db.execute(
-                                            "INSERT INTO red_packet_records (packet_id, user_id, user_name, amount) "
-                                            "VALUES (?, ?, ?, ?)",
-                                            {std::to_string(packet_id), uid_str, grabber_name,
-                                             std::to_string(amount_each)});
+                                    auto u_rows = db.query(
+                                        "SELECT user_name FROM users WHERE user_id = ?", {uid_str});
+                                    std::string grabber_name = u_rows[0].at("user_name");
 
-                                        auto members = db.query(
-                                            "SELECT user_id FROM room_members WHERE room_id = ?",
-                                            {std::to_string(actual_room_id)});
-                                        for (const auto& m : members) {
-                                            int uid = std::stoi(m.at("user_id"));
-                                            if (uid != task.user) target_users.push_back(uid);
-                                        }
-                                    }, db);
-                                } catch (...) {
-                                    redis_lock.execLua(kRollbackLua, {stock_key, stock_grabber_key}, {uid_str}); 
-                                    throw;
-                                }
+                                    db.execute(
+                                        "INSERT INTO red_packet_records (packet_id, user_id, user_name, amount) "
+                                        "VALUES (?, ?, ?, ?)",
+                                        {std::to_string(packet_id), uid_str, grabber_name,
+                                            std::to_string(amount_each)});
 
-                                j_res["message"] = "抢到 ¥" + std::to_string(amount_each) + " 红包！";
-                                j_res["data"] = {
-                                    {"packet_id", packet_id},
-                                    {"room_id", actual_room_id},
-                                    {"amount", amount_each},
-                                    {"remain_count", left},
-                                    {"grabber_name", grabber_name},
-                                    {"code", "OK"}
-                                };
+                                    auto members = db.query(
+                                        "SELECT user_id FROM room_members WHERE room_id = ?",
+                                        {std::to_string(actual_room_id)});
+                                    for (const auto& m : members) {
+                                        int uid = std::stoi(m.at("user_id"));
+                                        if (uid != task.user) target_users.push_back(uid);
+                                    }
 
-                                if (!target_users.empty()) {
-                                    Result broadcast_res;
-                                    broadcast_res.fd = -1;
-                                    broadcast_res.user = -1;
-                                    broadcast_res.gen = -1;
-                                    broadcast_res.type = 4;
-                                    broadcast_res.to = std::move(target_users);
-
-                                    json j_broadcast;
-                                    j_broadcast["action"] = "packet_grabbed";
-                                    j_broadcast["data"] = {
+                                    j_res["message"] = "抢到 ¥" + std::to_string(amount_each) + " 红包！";
+                                    j_res["data"] = {
                                         {"packet_id", packet_id},
                                         {"room_id", actual_room_id},
-                                        {"grabber_name", grabber_name},
                                         {"amount", amount_each},
-                                        {"remain_count", left}
+                                        {"remain_count", left},
+                                        {"grabber_name", grabber_name},
+                                        {"code", "OK"}
                                     };
-                                    broadcast_res.res = j_broadcast.dump();
-                                    result_queue.push(broadcast_res);
-                                }
+                                }, db);
+                            } catch (...) {
+                                redis_lock.execLua(kRollbackLua, {stock_key, stock_grabber_key}, {uid_str}); 
+                                throw;
+                            }
+
+                            if (!target_users.empty()) {
+                                Result broadcast_res;
+                                broadcast_res.fd = -1;
+                                broadcast_res.user = -1;
+                                broadcast_res.gen = -1;
+                                broadcast_res.type = 4;
+                                broadcast_res.to = std::move(target_users);
+
+                                json j_broadcast;
+                                j_broadcast["action"] = "packet_grabbed";
+                                j_broadcast["data"] = {
+                                    {"packet_id", packet_id},
+                                    {"room_id", j_res["data"]["room_id"]},
+                                    {"grabber_name", j_res["data"]["grabber_name"]},
+                                    {"amount", j_res["data"]["amount"]},
+                                    {"remain_count", left}
+                                };
+                                broadcast_res.res = j_broadcast.dump();
+                                result_queue.push(broadcast_res);
                             }
                         } else {
                             throw std::runtime_error("未知操作指令: " + cur_action);
                         }
 
-                        res.res = j_res.dump();
+                        result.res = j_res.dump();
                     }
                 } catch (const std::exception& e) {
                     json err;
@@ -760,17 +748,18 @@ int main() {
                     err["action"] = cur_action;
                     err["status"] = "error";
                     err["message"] = e.what();
-                    res.res = err.dump();
-                    res.type = 0;
+                    result.res = err.dump();
+                    result.type = 0;
                 }
 
-                result_queue.push(res);
+                result_queue.push(result);
                 Notice(notice_fd);
             }
         } catch (const std::exception& e) {
             std::cerr << "Worker 线程启动失败或崩溃: " << e.what() << std::endl;
         }
     }).detach();
+
 
     // 分布式锁看门狗（Watchdog）后台线程：独立连接 redis_lock，每 3s 扫描活跃锁并 Lua 续期回 10s
     std::thread([]() -> void {
