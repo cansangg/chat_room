@@ -1,7 +1,6 @@
 #include <iostream>
 #include <string>
 #include <cstring>
-#include <stdexcept>
 #include <unistd.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -65,28 +64,29 @@ public:
         return *this;
     }
 
-    void bindAndListen(int port, int backlog = 128) {
+    int bindAndListen(int port, int backlog = 128) {
         struct sockaddr_in addr;
         std::memset(&addr, 0, sizeof(addr));
         addr.sin_family = AF_INET;
         addr.sin_port = htons(port);
         addr.sin_addr.s_addr = INADDR_ANY;
-        if (::bind(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) throw std::runtime_error("Bind 失败!");
-        if (::listen(fd, backlog) < 0) throw std::runtime_error("Listen 失败!");
+        if (::bind(fd, (struct sockaddr*)&addr, sizeof(addr)) < 0) return -1;
+        if (::listen(fd, backlog) < 0) return -2;
+        return 0;
     }
 
-    void connectTo(const std::string& host, int port) {
+    int connectTo(const std::string& host, int port) {
         hostent* he = gethostbyname(host.c_str());
-        if (!he) throw std::runtime_error("域名解析失败: " + host);
+        if (!he) return -1;
         sockaddr_in addr = {};
         addr.sin_family = AF_INET, addr.sin_port = htons(port), addr.sin_addr = *(in_addr*)he->h_addr_list[0];
         int ret = ::connect(fd, (sockaddr*)&addr, sizeof(addr));
-        if (ret == 0) return;
+        if (ret == 0) return 0;
         int err = errno;
         int flags = fcntl(fd, F_GETFL, 0);
         bool is_nonblock = (flags != -1 && (flags & O_NONBLOCK));
-        if (is_nonblock && err == EINPROGRESS) return;
-        throw std::runtime_error("connect: " + std::string(strerror(err)));
+        if (is_nonblock && err == EINPROGRESS) return 0;
+        return -2;
     }
 
     TcpSocket acceptClient() {
@@ -96,12 +96,13 @@ public:
         return TcpSocket(client_fd);
     }
 
-    void setBlocking(bool blocking) {
+    int setBlocking(bool blocking) {
         int flags = fcntl(fd, F_GETFL, 0);
-        if (flags == -1) throw std::runtime_error("fcntl F_GETFL 失败");
+        if (flags == -1) return -1;
         if (!blocking) flags |= O_NONBLOCK;  
         else flags &= ~O_NONBLOCK; 
-        if (fcntl(fd, F_SETFL, flags) == -1) throw std::runtime_error("fcntl F_SETFL 失败");
+        if (fcntl(fd, F_SETFL, flags) == -1) return -2;
+        return 0;
     }
 
     //private:
@@ -135,7 +136,7 @@ public:
                 pos += 15; 
                 size_t end_pos = header.find("\r\n", pos);
                 if (end_pos != std::string::npos)
-                    return std::stoull(header.substr(pos, end_pos - pos));
+                    return std::strtoull(header.substr(pos, end_pos - pos));
             }
             return 0; 
         } (header_view);
